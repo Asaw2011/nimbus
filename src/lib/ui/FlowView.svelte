@@ -144,6 +144,33 @@
     feature("rfd_panel");
     if (!store.activeSheet && round?.sheets.length) openSheet(round.sheets[0].id);
   }
+  /**
+   * The name box's text while it is being named. A brand-new flow starts with
+   * it EMPTY (placeholder "Name this flow…") and focused, so the cursor is
+   * blinking in it before anything is typed; the round keeps its default name
+   * until something is. Null = just show the round's name.
+   */
+  let nameDraft = $state<string | null>(store.untouched ? "" : null);
+  let nameEl = $state<HTMLInputElement | null>(null);
+  let nameFocused = false;
+  $effect(() => {
+    // Once, on a new flow: put the cursor in the name box. Not over the
+    // partner panel, which opens first on a new partner flow.
+    if (!nameFocused && nameEl && nameDraft === "" && !showPartner) {
+      nameFocused = true;
+      nameEl.focus();
+    }
+  });
+  function onNameInput(v: string) {
+    nameDraft = v;
+    // An emptied box keeps the old name rather than saving a blank one.
+    if (v.trim()) store.mutate((r) => { r.name = v; }, { coalesceText: true });
+  }
+  function onNameBlur() {
+    nameDraft = null;
+    void renameFileToMatchTitle(store.round);
+  }
+
   let showPartner = $state(
     (store.round?.mySide === "aff" || store.round?.mySide === "neg") &&
       store.untouched &&
@@ -1674,19 +1701,21 @@
            Enter) the file on disk is renamed to match - never per keystroke.
            Sized to its text: a hidden copy of the name sets the width and the
            input sits over it (WebKit has no field-sizing). -->
-      <label class="name-box" title="Rename this flow">
-        <Icon name="pencil" size="12" />
+      <!-- A new flow opens with this empty and focused - cursor blinking, box
+           pulsing - until it has a name. -->
+      <label class="name-box" class:waiting={nameDraft === ""} title="Name this flow - click, type, Enter">
+        <Icon name="pencil" size="13" />
         <span class="name-fit">
-        <span class="name-sizer" aria-hidden="true">{round.name || "Round name"}</span>
+        <span class="name-sizer" aria-hidden="true">{(nameDraft ?? round.name) || "Name this flow…"}</span>
         <input
           class="round-name"
-          value={round.name}
+          bind:this={nameEl}
+          value={nameDraft ?? round.name}
           size="1"
           aria-label="Flow name"
-          title="Rename this flow"
-          placeholder="Round name"
-          oninput={(e) => { const v = e.currentTarget.value; store.mutate((r) => { r.name = v; }, { coalesceText: true }); }}
-          onblur={() => void renameFileToMatchTitle(store.round)}
+          placeholder="Name this flow…"
+          oninput={(e) => onNameInput(e.currentTarget.value)}
+          onblur={onNameBlur}
           onkeydown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
         />
         </span>
@@ -2153,7 +2182,7 @@
      right of the spacer refuses to shrink for the same reason. */
   .round-name {
     font-weight: 600;
-    font-size: 14px;
+    font-size: 15px;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2168,10 +2197,22 @@
   /* Looks like a field so it reads as renamable: outline, pencil, and the
      accent ring while editing. */
   .name-box {
-    display: inline-flex; align-items: center; gap: 4px; min-width: 0;
-    padding: 0 2px 0 7px; border: 1px solid var(--border); border-radius: 7px;
-    background: var(--panel); color: var(--text-dim); cursor: text;
+    display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+    padding: 1px 3px 1px 9px; border: 1.5px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 8px; background: var(--panel); color: var(--text-dim); cursor: text;
   }
+  .round-name::placeholder { color: var(--text-dim); font-weight: 500; }
+  /* A new flow waiting for its name: the outline breathes in the accent so the
+     eye goes here first. Steady for reduced-motion users. */
+  .name-box.waiting {
+    border-color: var(--accent); color: var(--accent);
+    animation: name-wait 1.4s ease-in-out infinite;
+  }
+  @keyframes name-wait {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+    50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) { .name-box.waiting { animation: none; } }
   .name-box:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
   .name-box:focus-within { border-color: var(--accent); color: var(--accent); }
   .topbar.compact .name-box { padding-left: 5px; }
@@ -2180,7 +2221,7 @@
   .name-fit > * { grid-area: 1 / 1; }
   .name-sizer {
     visibility: hidden; white-space: pre; overflow: hidden;
-    font-weight: 600; font-size: 14px; padding: 3px 4px;
+    font-weight: 600; font-size: 15px; padding: 3px 4px;
   }
   .name-fit .round-name { width: 100%; box-sizing: border-box; }
   .round-name:focus { outline: none; }

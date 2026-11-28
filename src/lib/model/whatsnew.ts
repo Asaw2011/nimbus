@@ -24,6 +24,13 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.7.8",
+    headline: "New flows are ready to name - just start typing.",
+    items: [
+      "**Name a new flow straight away.** A new flow opens with the cursor blinking in the name box at the top left (\"Name this flow…\"), glowing until it has a name. Type and press Enter. Click away and it stays \"New Round\".",
+    ],
+  },
+  {
     version: "1.7.7",
     headline: "No more freezes from a slow disk, and the partner light tells the truth.",
     items: [
