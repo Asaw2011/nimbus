@@ -41,10 +41,10 @@
   {@const s = settings.starredFiles.includes(path)}
   {@const p = settings.pinnedFiles.includes(path)}
   <button class="mk" class:on={s} aria-pressed={s} aria-label="{s ? 'Unstar' : 'Star'} {name}"
-    title={s ? "Unstar" : "Star: first in Doc Search (⌘K) when it matches"}
+    title={s ? "Unstar" : "Star (ranks first in Doc Search, ⌘K)"}
     onclick={() => settings.toggleFileMark("star", path)}><MarkIcon kind="star" filled={s} /></button>
   <button class="mk" class:on={p} aria-pressed={p} aria-label="{p ? 'Unpin' : 'Pin'} {name}"
-    title={p ? "Unpin" : "Pin: always first in Doc Search (⌘K), even before you type"}
+    title={p ? "Unpin" : "Pin (always first in Doc Search, ⌘K)"}
     onclick={() => settings.toggleFileMark("pin", path)}><MarkIcon kind="pin" filled={p} /></button>
 {/snippet}
 
@@ -70,8 +70,8 @@
 <div class="lm">
   <h4>Starred and pinned files</h4>
   <p class="hint">
-    Starred files go to the top of Doc Search (⌘K) when they match. Pinned ones are always listed first, even before you type.
-    Both hide their copies in your other library folders.
+    Starred files rank first in Doc Search (⌘K) when they match. Pinned files are always listed first.
+    Copies of either in other library folders are hidden.
   </p>
   <input class="find" placeholder="Find a file to star or pin…" spellcheck="false" bind:value={find}
     onkeydown={(e) => { if (e.key === "Escape" && find) { e.preventDefault(); e.stopPropagation(); find = ""; } }} />
@@ -86,7 +86,7 @@
       <div class="tr file"><span class="nm">{nameOf(m.path)}</span><span class="where">{whereOf(m.path)}</span>{@render marks(m.path, nameOf(m.path))}</div>
     {/each}
   {:else}
-    <p class="hint">Nothing starred or pinned yet. Find a file above, or open a folder below.</p>
+    <p class="hint">Nothing starred or pinned. Find a file above or open a folder below.</p>
   {/if}
 
   {#each trees as { root, tree } (root.id)}

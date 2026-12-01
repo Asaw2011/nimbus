@@ -1046,7 +1046,7 @@
   data-c={col}
 >
   {#if cell.ext}
-    <span class="ext-arrow" title="Extended from an earlier speech">➜</span>
+    <span class="ext-arrow" title="Extended">➜</span>
   {/if}
   {#if peerHere}
     <!-- The OUTLINE is the indicator; this is only a label for it.
@@ -1060,7 +1060,7 @@
     </span>
   {/if}
   {#if replyLabel}
-    <span class="reply-tag" title="Answers “{replyLabel}” - this is the argument the speech doc will head with “AT: …”">↩ {shortPart(replyLabel)}</span>
+    <span class="reply-tag" title="Answers “{replyLabel}”">↩ {shortPart(replyLabel)}</span>
   {/if}
   {#if cell.chip}
     <span class="cell-chip chip-{cell.chip}">{cell.chip}</span>
@@ -1071,7 +1071,7 @@
       class:none={cell.answerNo === NO_NUMBER}
       class:open={editingNo}
       bind:this={badgeEl}
-      title={cell.answerNo === NO_NUMBER ? "Not numbered (an overview) - click to give it a number" : `This answers ${ansLabel} - click to group it, change it, or make it an overview`}
+      title={cell.answerNo === NO_NUMBER ? "No number (click to change)" : `${ansLabel} (click to change)`}
       onmousedown={(e) => { e.preventDefault(); e.stopPropagation(); }}
       onclick={(e) => { e.stopPropagation(); if (editingNo) editingNo = false; else startNoEdit(e.currentTarget); }}
     >{ansLabel}</button>
@@ -1084,7 +1084,7 @@
         onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()}>
         <div class="am-row">
           <button class="am-step" disabled={!nb?.canDown}
-            title="This answer and every one after it go DOWN a number"
+            title="Move this and later answers down one"
             onmousedown={(e) => e.preventDefault()}
             onclick={() => menuDo(() => answerNumbers.shiftFrom(sheetId, row, col, -1), false)}>−</button>
           <input
@@ -1092,7 +1092,7 @@
             class:bad={noBad}
             bind:value={noDraft}
             placeholder="3 or 2-3"
-            title="Or type it: 3, or 2-3 for a group. Enter to set."
+            title="Type 3 or 2-3, then Enter"
             onkeydown={(e) => {
               e.stopPropagation();
               if (e.key === "Enter") { e.preventDefault(); commitNo(); }
@@ -1101,7 +1101,7 @@
             onblur={() => { if (editingNo && noDraft.trim() !== (cell.answerNo === NO_NUMBER ? "" : (cell.answerNo ?? ""))) answerNumbers.setCellNo(sheetId, row, col, noDraft); }}
           />
           <button class="am-step" disabled={!nb}
-            title="This answer and every one after it go UP a number - you skipped one"
+            title="Move this and later answers up one"
             onmousedown={(e) => e.preventDefault()}
             onclick={() => menuDo(() => answerNumbers.shiftFrom(sheetId, row, col, 1), false)}>+</button>
         </div>
@@ -1118,7 +1118,7 @@
             onclick={() => menuDo(() => answerNumbers.ungroup(sheetId, row, col))}>Ungroup</button>
         {/if}
         {#if cell.answerNo !== NO_NUMBER}
-          <button class="am-act am-none" title="For an overview: keeps its own heading and goes at the top of the speech"
+          <button class="am-act am-none" title="For overviews. Sent first"
             onmousedown={(e) => e.preventDefault()}
             onclick={() => menuDo(() => answerNumbers.setCellNo(sheetId, row, col, NO_NUMBER))}>No number (overview)</button>
         {/if}
@@ -1139,7 +1139,7 @@
     class:italic={cell.marks?.italic}
     class:locked={partnerLocked}
     contenteditable={partnerLocked ? "false" : "true"}
-    title={partnerLocked ? "Your partner wrote this. You can still select and copy it." : undefined}
+    title={partnerLocked ? "Partner's text (read only)" : undefined}
     role="textbox"
     tabindex="0"
     spellcheck="false"
@@ -1161,11 +1161,11 @@
         <span class="tw">{cell.expanded ? "▾" : "▸"}</span>
         {cell.items.length}
         {cell.items.length === 1 ? "item" : "items"}
-        {#if respCount > 0}<span class="resp-badge" title="{respCount} response{respCount === 1 ? '' : 's'}{cell.expanded ? '' : ' - expand to see them'}">· {respCount} resp</span>{/if}
+        {#if respCount > 0}<span class="resp-badge" title="{respCount} response{respCount === 1 ? '' : 's'}">· {respCount} resp</span>{/if}
       </button>
       <button
         class="items-clear"
-        title="Clear the whole cell - header, chip, and all cards/responses"
+        title="Clear cell"
         onmousedown={(e) => e.preventDefault()}
         onclick={() => store.clearCell(row, col)}
       >clear</button>
@@ -1174,7 +1174,7 @@
       <!-- Collapsed: the whole chain of answers folds away with the block. This
            is only a cue that there is something there - every speech's answer to
            a part, in order, read-only. Expand to edit them. -->
-      <div class="collapsed-responses" title="Answers to this block, by speech (expand to edit)">
+      <div class="collapsed-responses" title="Answers to this block">
         {#each cell.items as it (it.id)}
           {#if isAnswered(it)}
             <div class="cr-group">
@@ -1334,7 +1334,7 @@
         <div class="al-empty">
           {store.round?.cards?.length
             ? "No matches - keep typing"
-            : "No banked arguments yet - import a doc to bank them"}
+            : "No banked arguments yet"}
         </div>
       {/if}
       {#each lookupMatches as m, mi ((m.author ?? "") + m.tag)}

@@ -62,10 +62,10 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="qc" role="dialog" tabindex="-1" aria-label="Quick cards" onkeydown={onkey}>
   <div class="qc-head">
-    <span class="qc-title">Quick Cards</span>
+    <span class="qc-title">Quick cards</span>
     <input bind:this={searchEl} bind:value={query} class="qc-search" placeholder="Search name, tag, or text…" spellcheck="false" />
     <button class="qc-add" onclick={startAdd} disabled={!canAdd}
-      title={canAdd ? "Save the selected text as a reusable quick card" : "Select text in the doc first"}>＋ Save selection</button>
+      title={canAdd ? "Save selection as a quick card" : "Select text in the doc first"}>＋ Save selection</button>
     <button class="qc-x" onclick={onclose} aria-label="Close">×</button>
   </div>
 

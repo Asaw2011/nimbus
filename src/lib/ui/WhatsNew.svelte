@@ -70,9 +70,9 @@
   >
     <div class="wn-head">
       <div>
-        <h2>{isFirstRun ? "Welcome to Nimbus" : "Nimbus just updated"}</h2>
+        <h2>{isFirstRun ? "Welcome to Nimbus" : "What's new"}</h2>
         <p class="wn-sub">
-          {isFirstRun ? "You're on" : "You're now on"} <b>version {APP_VERSION}</b>.
+          Version <b>{APP_VERSION}</b>
         </p>
       </div>
       <button class="wn-x" title="Close" onclick={close}>✕</button>
@@ -94,8 +94,8 @@
     </div>
 
     <div class="wn-foot">
-      <span class="wn-hint">The full manual is under Manual in the top bar.</span>
-      <button class="wn-go" onclick={close}>Start flowing →</button>
+      <span class="wn-hint">See the Manual for more.</span>
+      <button class="wn-go" onclick={close}>Continue</button>
     </div>
   </div>
 </div>

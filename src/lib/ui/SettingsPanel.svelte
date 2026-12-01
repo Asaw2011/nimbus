@@ -117,8 +117,8 @@
   // Settings are split into tabs (CardMirror-style) instead of one long scroll.
   const TABS = [
     { id: "appearance", label: "Appearance" },
-    { id: "timers", label: "Timers & Prep" },
-    { id: "formats", label: "Flow & Formats" },
+    { id: "timers", label: "Timers & prep" },
+    { id: "formats", label: "Flow & formats" },
     { id: "editing", label: "Editing" },
     { id: "keyboard", label: "Keyboard" },
     { id: "library", label: "Library" },
@@ -172,7 +172,7 @@
   const SIDES: { id: "aff" | "neg" | "neutral"; label: string }[] = [
     { id: "aff", label: "Aff" },
     { id: "neg", label: "Neg" },
-    { id: "neutral", label: "—" },
+    { id: "neutral", label: "Neutral" },
   ];
   function newCustomFormat() {
     editingCustomId = settings.addCustomTemplate("My Format");
@@ -203,7 +203,7 @@
     { key: "emphasisBold", label: "Emphasis: bold" },
     { key: "emphasisItalic", label: "Emphasis: italic" },
     { key: "pocketBox", label: "Pocket: boxed" },
-    { key: "underlineBold", label: "Underline (the cut): bold" },
+    { key: "underlineBold", label: "Underline: bold" },
     { key: "undertagItalic", label: "Undertag: italic" },
     { key: "undertagBold", label: "Undertag: bold" },
   ];
@@ -221,7 +221,7 @@
   async function copyDiagnostics() {
     try {
       await navigator.clipboard.writeText(await diagnosticsText());
-      diagStatus = "Copied - paste it into a message to us.";
+      diagStatus = "Copied to clipboard.";
     } catch {
       diagStatus = "Couldn't copy. The log is in Nimbus's app-data folder: config/crash-log.json";
     }
@@ -231,7 +231,7 @@
     updateStatus = "Checking…";
     try {
       const u = await checkForUpdate();
-      updateStatus = u ? `Version ${u.version} is available - restart the app to see the install prompt.` : "Nimbus is up to date.";
+      updateStatus = u ? `Version ${u.version} is available. Restart Nimbus to install it.` : "Nimbus is up to date.";
     } catch {
       updateStatus = "Couldn't check for updates. Check your internet connection and try again.";
     } finally {
@@ -253,7 +253,7 @@
     const label = path.split("/").at(-1) ?? path;
     const added = settings.addLibraryRoot(path, label);
     if (!added) {
-      flashLibraryToast("Already in library.");
+      flashLibraryToast("That folder is already in your library.");
       return;
     }
     // Trigger rescan immediately after adding
@@ -483,9 +483,8 @@
         </div>
       </label>
       <p class="hint">
-        Which side your own column sits on when a speech is split between you and
-        your partner. Only changes what you see - your partner's layout and the
-        speech doc are unaffected.
+        Where your column goes when a speech is split with your partner. Only
+        affects your view.
       </p>
       <div class="row">
         <span>Colors</span>
@@ -594,7 +593,7 @@
         </div>
       </label>
       <label class="row">
-        <span>Compact doc chrome<br /><small class="sub">Tighter speech-doc toolbar + outline, so the document gets more room</small></span>
+        <span>Compact doc toolbar<br /><small class="sub">Smaller speech doc toolbar and outline</small></span>
         <input
           type="checkbox"
           checked={settings.compactDoc}
@@ -621,7 +620,7 @@
     {#if q || tab === "formats"}
     <section>
       <h3>New flows</h3>
-      <p class="hint">Which format a new flow starts with, and how much blank paper it opens with. Both apply to every new flow you create.</p>
+      <p class="hint">Format and starting size for new flows.</p>
       <label class="row">
         Default format
         <select value={settings.selectedTemplateId} onchange={(e) => settings.selectTemplate(e.currentTarget.value)}>
@@ -639,9 +638,9 @@
           {settings.startRows}
         </span>
       </label>
-      <p class="hint">Paper still grows as you flow past the bottom - this only sets how tall each new sheet opens.</p>
+      <p class="hint">Sheets add rows as you go.</p>
       <label class="row">
-        <span>Auto-name imported pages<br /><small class="sub">When you import a doc, name each page by its content (the K, T, Cap K…) instead of the raw heading. Off = keep the doc's own label (OFF, 1NC---Off).</small></span>
+        <span>Auto-name imported pages<br /><small class="sub">Name each page by its content (K, T, Cap K) instead of the doc's heading.</small></span>
         <input
           type="checkbox"
           checked={settings.autoNameSheets}
@@ -653,10 +652,8 @@
     <section>
       <h3>Custom formats</h3>
       <p class="hint">
-        Build your own format - as many columns as you want, each with its own
-        name and side. Pick it under "Default format" (or when starting a flow)
-        to use it. Start from scratch, or duplicate the selected format to tweak
-        it.
+        Make a format with your own columns. Start blank or duplicate the
+        selected format, then choose it under Default format.
       </p>
       <div class="backup-row" style="margin-bottom: 10px;">
         <button class="chip" onclick={newCustomFormat}>+ New blank format</button>
@@ -739,7 +736,7 @@
 
     <section>
       <h3>Built-in speech names</h3>
-      <p class="hint">Rename the columns of a built-in format. Renames apply to every new round of that format.</p>
+      <p class="hint">Rename the columns of a built-in format for new rounds.</p>
       <label class="row">
         Edit speeches for
         <select value={fmtIdx} onchange={(e) => (fmtIdx = Number(e.currentTarget.value))}>
@@ -764,10 +761,8 @@
     <section>
       <h3>Answer headers</h3>
       <p class="hint">
-        When you send an answer you typed yourself (with <kbd>~</kbd>), it gets a header like
-        <b>AT: Jiang '25---1AR</b>, ending with the speech you're answering in. Choose what
-        answers from the <b>neg block</b> end with: <b>---2NC</b>, <b>---1NR</b>, or nothing
-        (just <b>AT: Jiang '25</b>). Every other speech keeps its own name.
+        Answers you send with <kbd>~</kbd> get a header like <b>AT: Jiang '25---1AR</b>,
+        ending with the current speech. Choose how answers in the neg block end.
       </p>
       <label class="row">
         Neg block answers end with
@@ -787,8 +782,8 @@
     <section>
       <h3>Keybinds</h3>
       <p class="hint">
-        Enter/Tab/arrows are fixed grid motions. Click a binding, then press the
-        new keys. Esc cancels.
+        Click +, then press the new keys. Esc cancels. Enter, Tab and the arrow
+        keys can't be changed.
       </p>
       <div class="row">
         <label for="bulk-rows">Bulk insert count (⌥↵ / ⇧⌥↵)</label>
@@ -865,7 +860,7 @@
     <section>
       <h3>Pasting</h3>
       <label class="row">
-        <span>Split pasted text into cells<br /><small class="sub">Off: a long block pasted from outside Nimbus goes into one cell. On: each line gets its own row. Copying Nimbus cells always pastes back as cells.</small></span>
+        <span>Split pasted text into cells<br /><small class="sub">Put each line of text pasted from outside Nimbus in its own row.</small></span>
         <input
           type="checkbox"
           checked={settings.pasteSplitsCells}
@@ -877,8 +872,8 @@
     <section>
       <h3>Macros</h3>
       <p class="hint">
-        Macros are JavaScript. Your code runs at the cursor via the
-        <code>flow</code> API, fires on a keystroke, and undoes as one step.
+        Macros are JavaScript that runs at the cursor using the <code>flow</code>
+        API. Each run undoes as one step.
       </p>
       {#each settings.macros as m (m.id)}
         <div class="row">
@@ -922,7 +917,7 @@
           class="code"
           rows="8"
           spellcheck="false"
-          placeholder={'// JavaScript - e.g.\nflow.type("AT: ");\nflow.insertBelow(4);\nflow.down();'}
+          placeholder={'// Example:\nflow.type("AT: ");\nflow.insertBelow(4);\nflow.down();'}
           bind:value={macroCode}
         ></textarea>
         {#if macroCode.trim() && syntaxError}
@@ -939,8 +934,8 @@
         <details class="guide">
           <summary>flow API guide</summary>
           <p class="hint">
-            Macros are standard JavaScript (variables, loops, if/else all work).
-            The <code>flow</code> object is your handle into the sheet:
+            Macros are standard JavaScript. Use the <code>flow</code> object to
+            work with the sheet:
           </p>
           <table>
             <tbody>
@@ -957,15 +952,14 @@
               <tr><td><code>flow.rowCount()</code> <code>flow.colCount()</code> <code>flow.sheetName()</code></td><td>sheet info</td></tr>
             </tbody>
           </table>
-          <p class="hint">Example - number 4 answers down the column:</p>
+          <p class="hint">Example: number 4 answers down the column.</p>
           <pre class="code">{`for (let i = 1; i <= 4; i++) {
   flow.type(i + ") ");
   flow.down();
 }`}</pre>
           <p class="hint">
-            Runs at the cursor, one undo step. Errors are logged to the console
-            (View → Developer Tools). After saving, click the macro's binding
-            button to assign keys.
+            Errors are logged to the console (View → Developer Tools). After
+            saving, click the macro's bind button to assign keys.
           </p>
         </details>
       </div>
@@ -996,9 +990,8 @@
     <section>
       <h3>Backup</h3>
       <p class="hint">
-        Everything here (keybinds, macros, snippets, colors, folders) is saved
-        to disk automatically - flows too. Export a bundle to move your setup
-        to another computer or keep a copy.
+        Settings save automatically. Export them to move to another computer
+        or keep a copy.
       </p>
       <div class="backup-row">
         <button class="chip" onclick={doExport}>Export settings</button>
@@ -1015,10 +1008,10 @@
 
     {#if q || tab === "library"}
     <section>
-      <h3>Search Library</h3>
+      <h3>Search library</h3>
       <p class="hint">
-        Add your Dropbox or prep folders. Nimbus indexes all .docx and .cmir (CardMirror) files inside
-        for Doc Search (⌘K) so you can find and drag blocks into the flow.
+        Add your prep folders. Nimbus indexes the .docx and .cmir files in them
+        for Doc Search (⌘K).
       </p>
       <div class="backup-row">
         <button class="chip" onclick={addLibraryFolder}>+ Add folder</button>
@@ -1077,9 +1070,8 @@
     <section>
       <h3>Readers &amp; read time</h3>
       <p class="hint">
-        The speech doc shows an estimated read-aloud time - tags, analytics, and
-        highlighted words ÷ each reader's words-per-minute. Add one reader per
-        person so everyone sees their own pace.
+        Read time counts tags, analytics and highlighted words at each reader's
+        words per minute. Add a reader for each person.
       </p>
       <div class="readers">
         {#each settings.readers as r, i (i)}
@@ -1109,8 +1101,8 @@
     <section>
       <h3>Timer presets</h3>
       <p class="hint">
-        The five countdown buttons on the ⏱ timer. Times are <code>m:ss</code>. Each event
-        has its own five - the timer shows the ones for the round you have open.
+        The five countdown buttons on the timer, in <code>m:ss</code>. Each event
+        has its own set.
       </p>
       <div class="inline" style="margin-bottom: 6px">
         {#each FMT_NAMES as f (f.id)}
@@ -1146,8 +1138,8 @@
     <section>
       <h3>Timer alarm</h3>
       <p class="hint">
-        What the timer plays when a countdown hits 0:00. Import your own sound
-        (mp3, wav or ogg, up to 3 MB) and it's kept in Nimbus.
+        Plays when a countdown hits 0:00. You can import an mp3, wav or ogg file
+        up to 3 MB.
       </p>
       <label class="row">
         Sound
@@ -1184,9 +1176,8 @@
       </div>
       {#if soundError}<p class="hint" style="color: var(--mark-dropped, #c0392b)">{soundError}</p>{/if}
       <p class="hint">
-        <b>Shortcuts that work from any app</b> while the timer is popped out - start or pause it
-        from CardMirror without clicking over. They need Ctrl, Alt or ⌘ so they never take a
-        normal key from another app. Takes effect the next time you pop the timer out.
+        <b>Global shortcuts</b> work in any app while the timer is popped out. They need
+        Ctrl, Alt or ⌘ and take effect the next time you pop out the timer.
       </p>
       {#each [["Start / pause", "timerKeyToggle"], ["Reset", "timerKeyReset"]] as [label, key] (key)}
         <label class="row">
@@ -1208,13 +1199,12 @@
     <section>
       <h3>Prep clocks</h3>
       <p class="hint">
-        How much prep each team gets, on the two clocks in the ribbon. Applies to
-        new rounds and whenever you reset a clock - to change the round you're in
-        right now, click its time in the ribbon and type a new value.
+        Applies to new rounds and clock resets. To change the current round,
+        click a prep clock in the ribbon.
       </p>
       {#each [["Policy", "prepMinutes"], ["LD", "prepMinutesLd"], ["PF", "prepMinutesPf"]] as [label, key] (key)}
         <label class="row">
-          Prep time per team - {label}
+          Prep time per team ({label})
           <span class="inline">
             <input
               type="number"
@@ -1238,10 +1228,9 @@
 
     {#if q || tab === "appearance"}
     <section>
-      <h3>Speech Doc Style &amp; Headings</h3>
+      <h3>Speech doc style &amp; headings</h3>
       <p class="hint">
-        Edit how the speech doc renders evidence - sizes, colors, and marks, like
-        CardMirror. Everyone's setup is personal; changes are live.
+        How evidence looks in your speech doc. Changes apply right away.
       </p>
 
       <!-- Live preview -->
@@ -1270,7 +1259,7 @@
         <div class="pmd-hat">Hat</div>
         <div class="pmd-block">Block</div>
         <div class="pmd-card">
-          <div class="pmd-tag">Tag - the argument</div>
+          <div class="pmd-tag">Tag</div>
           <div class="pmd-cite-para"><span class="pmd-cite">Author '24</span></div>
           <div>Body with <span class="pmd-emphasis">emphasis</span>, the <span class="pmd-underline">cut</span>, and <span class="pmd-highlight" data-highlight="yellow">spoken</span> text. <span class="pmd-undertag-mark">undertag</span></div>
         </div>
@@ -1331,7 +1320,7 @@
     {#if q || tab === "help"}
     <section>
       <h3>Guided tour &amp; help</h3>
-      <p class="hint">New here, or want a refresher? Take the walkthrough any time - it opens a practice round, has you pull blocks from the free Midterms DA file with ⌘K, and points at each feature.</p>
+      <p class="hint">The tour opens a practice round and walks through each feature using a sample Midterms DA file.</p>
       <label class="row">
         <span>Guided tour<br /><small class="sub">Build a practice flow step by step</small></span>
         <button class="chip" onclick={() => { onclose(); window.dispatchEvent(new Event("nimbus:start-tour")); }}>Replay tour</button>
@@ -1342,9 +1331,9 @@
     {#if q || tab === "experimental"}
     <section>
       <h3>Experimental</h3>
-      <p class="hint">Newer, still-changing features. Turn them on if you want them; leave them off to keep the flow clean. Each is off by default, and with it off nothing about your flow or your sends changes.</p>
+      <p class="hint">Features still in development. Each is off by default.</p>
       <label class="row">
-        <span>Smart blocks (beta)<br /><small class="sub">A tray in the bottom-right corner of the flow. Drop in your round files and it suggests the block that answers the other team's argument; one click puts the whole block in your next speech on that row. Off by default.</small></span>
+        <span>Smart blocks (beta)<br /><small class="sub">Suggests blocks from your files that answer the other team's arguments.</small></span>
         <input
           type="checkbox"
           checked={settings.smartBlocksEnabled}
@@ -1352,7 +1341,7 @@
         />
       </label>
       <label class="row">
-        <span>Answer numbers<br /><small class="sub">Number your answers by the argument they answer - 2NC/1NR by the 2AC (2AC1, 2AC 2-3), 2AC on advantages by the 1NC; in LD the NR and 1AR, in PF the rebuttals - then send them to the doc in that order. Off by default.</small></span>
+        <span>Answer numbers<br /><small class="sub">Number answers by the argument they answer (2AC 1, 2AC 2-3) and send them in that order.</small></span>
         <input
           type="checkbox"
           checked={settings.answerNumbers}
@@ -1381,15 +1370,14 @@
         <button class="chip" onclick={() => auth.signOut()}>Sign out</button>
       </div>
       <p class="backup-status">
-        Signed in as {auth.email || "-"}. Signing out means you'll need internet
-        to sign back in.
+        Signed in as {auth.email || "-"}. You'll need internet to sign back in.
       </p>
     </section>
 
     <section>
       <h3>Privacy</h3>
       <label class="row">
-        <span>Share anonymous usage stats<br /><small class="sub">Helps us see which features get used so we know what to build next. It's anonymous: a random ID for this install, never your name or account. <b>We can never see your flows, cards, blocks, files, opponents or judges, or anything you type, so there's nothing anyone could scout.</b> Only counts like "opened a flow" or "used Smart blocks" are sent.</small></span>
+        <span>Share anonymous usage stats<br /><small class="sub">Sends anonymous feature counts, like "opened a flow". Never sends your name, flows, cards, files or anything you type.</small></span>
         <input
           type="checkbox"
           checked={settings.shareUsage}
@@ -1403,20 +1391,20 @@
       </label>
       <div class="backup-row">
         <button class="chip" onclick={() => (statsShown = statsShown ? null : JSON.stringify(statsPreview(), null, 2))}>
-          {statsShown ? "Hide" : "See exactly what's sent"}
+          {statsShown ? "Hide" : "Show what's sent"}
         </button>
       </div>
       {#if statsShown}
-        <p class="backup-status">Waiting to send ("pending") and the last batch that went ("last"), word for word:</p>
+        <p class="backup-status">Pending data and the last batch sent:</p>
         <pre class="stats-preview">{statsShown}</pre>
       {/if}
     </section>
 
     <section>
-      <h3>Something went wrong?</h3>
+      <h3>Diagnostics</h3>
       <p class="backup-status">
-        If Nimbus froze or crashed, this copies its local crash &amp; freeze log so
-        you can paste it to us. It's never sent on its own - only if you paste it.
+        Copies the local crash and freeze log so you can send it to us. It isn't
+        sent automatically.
       </p>
       <div class="backup-row">
         <button class="chip" onclick={copyDiagnostics}>Copy diagnostics</button>

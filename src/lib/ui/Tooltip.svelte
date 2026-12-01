@@ -4,13 +4,15 @@
   // and shows a styled bubble after a short hover dwell. No per-button wiring:
   // anything with a `title` gets a bubble for free, so the whole toolbar is
   // covered by mounting this once.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
   let text = $state("");
   let x = $state(0);
   let y = $state(0);
   let show = $state(false);
   let below = $state(false);
+  let ready = $state(false);
+  let el = $state<HTMLDivElement | undefined>();
 
   const DELAY = 350; // hover dwell before the bubble appears
   const HALF = 150;  // conservative half-width for edge clamping
@@ -42,14 +44,21 @@
     // Lift the native title so the OS bubble never shows alongside ours.
     stripped = { el: target, title };
     target.setAttribute("title", "");
-    timer = setTimeout(() => {
+    timer = setTimeout(async () => {
       const r = target.getBoundingClientRect();
       text = title;
-      // Prefer above the control; flip below when it's near the top edge.
-      below = r.top < 48;
-      x = Math.max(HALF, Math.min(window.innerWidth - HALF, Math.round(r.left + r.width / 2)));
-      y = below ? Math.round(r.bottom + 8) : Math.round(r.top - 8);
+      ready = false;
       show = true;
+      // Measure the real bubble first (drawn invisibly), then place it: above
+      // the control if it fits, else below, so it is never cut off at the top.
+      await tick();
+      const h = el?.offsetHeight ?? 40;
+      const w = el?.offsetWidth ?? HALF * 2;
+      below = r.top - 8 - h < 4;
+      const half = w / 2 + 4;
+      x = Math.max(half, Math.min(window.innerWidth - half, Math.round(r.left + r.width / 2)));
+      y = below ? Math.round(r.bottom + 8) : Math.round(r.top - 8);
+      ready = true;
     }, DELAY);
   }
 
@@ -83,7 +92,7 @@
 </script>
 
 {#if show && text}
-  <div class="tt" class:below style="left:{x}px; top:{y}px" role="tooltip">{text}</div>
+  <div class="tt" class:below bind:this={el} style="left:{x}px; top:{y}px; visibility:{ready ? 'visible' : 'hidden'}" role="tooltip">{text}</div>
 {/if}
 
 <style>

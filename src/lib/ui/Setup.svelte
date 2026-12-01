@@ -26,7 +26,7 @@
 <div class="backdrop" role="presentation">
   <div class="card" role="dialog" aria-modal="true" aria-label="Welcome to Nimbus">
     <h1>Welcome to Nimbus</h1>
-    <p class="sub">A couple of quick choices - you can change any of these later in Settings.</p>
+    <p class="sub">You can change these later in Settings.</p>
 
     <section class="block">
       <h2>Theme</h2>
@@ -58,13 +58,13 @@
       <h2>How flows are saved</h2>
       <div class="chips">
         <button class="chip" class:on={settings.defaultSaveFormat === "nimbus"} onclick={() => pickFormat("nimbus")}>
-          Nimbus (.nimbus) - full fidelity
+          Nimbus (.nimbus)
         </button>
         <button class="chip" class:on={settings.defaultSaveFormat === "xlsx"} onclick={() => pickFormat("xlsx")}>
-          Excel (.xlsx) - opens in spreadsheets
+          Excel (.xlsx)
         </button>
       </div>
-      <p class="hint">Already flow in Excel? Pick Excel here, and use <b>Open a flow</b> on the home screen to open the flows you have (Verbatim's too).</p>
+      <p class="hint">To open existing Excel or Verbatim flows, use <b>Open a flow</b> on the home screen.</p>
     </section>
 
     <button class="start" onclick={finish}>Get started</button>

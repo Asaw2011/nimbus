@@ -171,14 +171,14 @@
 
     <!-- Text -->
     <div class="rgroup">
-      <span class="stepper" title={onDoc ? "Selected text size (speech doc)" : "Text size"}>
+      <span class="stepper" title={onDoc ? "Text size (doc)" : "Text size"}>
         <button class="rb slim" onclick={() => bumpFont(-1)}>−</button>
         <span class="font-size">{onDoc ? store.docSelSize : settings.fontSize}</span>
         <button class="rb slim" onclick={() => bumpFont(1)}>+</button>
       </span>
-      <button class="rb b" title="Bold (whole cell)" onclick={() => toggle("bold")}>B</button>
-      <button class="rb i" title="Italic (whole cell)" onclick={() => toggle("italic")}>I</button>
-      <label class="rb swatch" title="Custom text color - right-click clears it back to automatic ink" oncontextmenu={(e) => { e.preventDefault(); ink(null); }}>
+      <button class="rb b" title="Bold" onclick={() => toggle("bold")}>B</button>
+      <button class="rb i" title="Italic" onclick={() => toggle("italic")}>I</button>
+      <label class="rb swatch" title="Text color (right-click to reset)" oncontextmenu={(e) => { e.preventDefault(); ink(null); }}>
         <span class="ink-a">A</span>
         <input type="color" oninput={(e) => ink(e.currentTarget.value)} />
       </label>
@@ -189,7 +189,7 @@
     <!-- Rows -->
     <div class="rgroup">
       <div class="row-menu-wrap">
-        <button class="rb" class:on={rowMenuOpen} title="Insert or delete rows" onclick={() => (rowMenuOpen = !rowMenuOpen)}>Row ▾</button>
+        <button class="rb" class:on={rowMenuOpen} title="Rows" onclick={() => (rowMenuOpen = !rowMenuOpen)}>Row ▾</button>
         {#if rowMenuOpen}
           <button class="row-menu-backdrop" aria-label="Close menu" onclick={() => (rowMenuOpen = false)}></button>
           <div class="row-menu-pop">
@@ -208,27 +208,27 @@
       <!-- ⚠ onmousedown preventDefault on the mark buttons: without it, pressing
            the button blurs the cell or answer tile you were typing in, so the
            mark lands on the whole cell instead of the tile. -->
-      <button class="rb" data-tour="drop" title="They dropped this argument ({combosLabel(km.markDropped, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("dropped")}>Dropped</button>
-      <button class="rb" title="Must answer in your next speech ({combosLabel(km.markStarred, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("starred")}>Star</button>
-      <button class="rb" title="Impact they keep extending - answer it so it isn't dropped ({combosLabel(km.markImpact, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("impact")}>Impact !</button>
-      <button class="rb" title="This is an analytic - no card ({combosLabel(km.markAnalytic, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("analytic")}>Analytic</button>
-      <button class="rb" data-tour="evidence" title="This is a carded argument ({combosLabel(km.markCard, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("card")}>Card</button>
-      <button class="rb" title="Extend this argument into your next speech ({combosLabel(km.extendArg, mac)})" onclick={extend}>Extend</button>
-      <button class="rb" title="Answer this argument - jumps to your reply and links it, so sending to the doc writes “AT: this argument” ({combosLabel(km.replyToArg, mac)})" onclick={reply}>Answer</button>
+      <button class="rb" data-tour="drop" title="Mark dropped ({combosLabel(km.markDropped, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("dropped")}>Dropped</button>
+      <button class="rb" title="Star ({combosLabel(km.markStarred, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("starred")}>Star</button>
+      <button class="rb" title="Mark impact ({combosLabel(km.markImpact, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("impact")}>Impact !</button>
+      <button class="rb" title="Mark analytic ({combosLabel(km.markAnalytic, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("analytic")}>Analytic</button>
+      <button class="rb" data-tour="evidence" title="Mark card ({combosLabel(km.markCard, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("card")}>Card</button>
+      <button class="rb" title="Extend ({combosLabel(km.extendArg, mac)})" onclick={extend}>Extend</button>
+      <button class="rb" title="Answer ({combosLabel(km.replyToArg, mac)})" onclick={reply}>Answer</button>
       {#if onsendspeech || onsendcell || onremove}
         <div class="row-menu-wrap">
-          <button class="rb" class:on={sendMenuOpen} data-tour="send" title="Send cards to the speech doc, or remove them" onclick={() => (sendMenuOpen = !sendMenuOpen)}>Send ▾</button>
+          <button class="rb" class:on={sendMenuOpen} data-tour="send" title="Send to doc" onclick={() => (sendMenuOpen = !sendMenuOpen)}>Send ▾</button>
           {#if sendMenuOpen}
             <button class="row-menu-backdrop" aria-label="Close menu" onclick={() => (sendMenuOpen = false)}></button>
             <div class="row-menu-pop">
               {#if onsendcell}
-                <button onclick={() => { sendMenuOpen = false; onsendcell?.(); }} title="Send the selected cell(s) to the doc at the cursor">{sendCellLabel} <kbd>{combosLabel(km.sendCellsToDoc, mac)}</kbd></button>
+                <button onclick={() => { sendMenuOpen = false; onsendcell?.(); }} title="Send cells to doc">{sendCellLabel} <kbd>{combosLabel(km.sendCellsToDoc, mac)}</kbd></button>
               {/if}
               {#if onsendspeech}
-                <button onclick={() => { sendMenuOpen = false; onsendspeech?.(); }} title="Send the whole row (every card in this speech) in flow order">Send entire row <kbd>{combosLabel(km.sendRowToDoc, mac)}</kbd></button>
+                <button onclick={() => { sendMenuOpen = false; onsendspeech?.(); }} title="Send row to doc">Send entire row <kbd>{combosLabel(km.sendRowToDoc, mac)}</kbd></button>
               {/if}
               {#if onremove}
-                <button class="danger" onclick={() => { sendMenuOpen = false; onremove?.(); }} title="Clear this cell and remove its card from the doc">Remove from doc <kbd>{combosLabel(km.removeFromDoc, mac)}</kbd></button>
+                <button class="danger" onclick={() => { sendMenuOpen = false; onremove?.(); }} title="Remove from doc">Remove from doc <kbd>{combosLabel(km.removeFromDoc, mac)}</kbd></button>
               {/if}
               <!-- where sends go: same setting as Send to in the top bar -->
               <div class="send-dest-head">Send to</div>
@@ -246,8 +246,8 @@
 
     <!-- View -->
     <div class="rgroup">
-      <button class="rb" data-tour="spread" class:on={spreadMode === "vertical"} title="See several flows stacked, columns aligned ({combosLabel(km.toggleSpread, mac)})" onclick={() => onspread("vertical")}>Stack</button>
-      <button class="rb" class:on={spreadMode === "horizontal"} title="See several flows next to each other" onclick={() => onspread("horizontal")}>Split</button>
+      <button class="rb" data-tour="spread" class:on={spreadMode === "vertical"} title="Stack flows ({combosLabel(km.toggleSpread, mac)})" onclick={() => onspread("vertical")}>Stack</button>
+      <button class="rb" class:on={spreadMode === "horizontal"} title="Side by side" onclick={() => onspread("horizontal")}>Split</button>
       <span class="zoom-ctl">
         <button class="rb zoom-btn" title="Zoom out ({combosLabel(km.zoomOut, mac)})" onclick={() => settings.zoomOut()}>−</button>
         <button class="rb zoom-pct" title="Reset zoom ({combosLabel(km.zoomReset, mac)})" onclick={() => settings.zoomReset()}>{Math.round(settings.zoom * 100)}%</button>
@@ -280,7 +280,7 @@
           {:else}
             <button
               class="prep-time"
-              title="{side === 'aff' ? 'Aff' : 'Neg'} prep remaining - click to correct it by hand"
+              title="{side === 'aff' ? 'Aff' : 'Neg'} prep (click to edit)"
               onclick={(e) => startEditPrep(side, e.currentTarget)}
             >{prep.label(side)}</button>
           {/if}
@@ -289,8 +289,8 @@
             title={prep.running(side)
               ? `Stop ${side === "aff" ? "aff" : "neg"} prep`
               : prep.spent(side)
-                ? "No prep left - right-click to reset"
-                : `Start ${side === "aff" ? "aff" : "neg"} prep (stops the other team's clock)`}
+                ? "Out of prep (right-click to reset)"
+                : `Start ${side === "aff" ? "aff" : "neg"} prep`}
             disabled={prep.spent(side) && !prep.running(side)}
             onclick={() => prep.toggle(side)}
             oncontextmenu={(e) => { e.preventDefault(); prep.reset(side); }}
@@ -302,8 +302,8 @@
     <button
       class="rb density-toggle"
       title={settings.ribbonMode === "full"
-        ? "Condense the toolbar - fits a splitscreen half"
-        : "Expand the toolbar to full width"}
+        ? "Compact toolbar"
+        : "Full toolbar"}
       onclick={() => {
         settings.ribbonMode = settings.ribbonMode === "full" ? "compact" : "full";
         settings.save();

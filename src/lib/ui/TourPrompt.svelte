@@ -12,21 +12,20 @@
 <div class="backdrop" role="presentation">
   <div class="card" role="dialog" aria-modal="true" aria-label="Take the guided tour">
     <img class="logo" src="/logo.png" alt="Nimbus" />
-    <h1>New: a hands-on guided tour</h1>
+    <h1>New guided tour</h1>
     <p class="lead">
-      Five minutes, and you build a real flow yourself. Even if you've been using
-      Nimbus a while, there's probably something in here you haven't found yet.
+      A five-minute walkthrough where you build a practice flow.
     </p>
     <ul>
-      <li><b>Pull blocks with <kbd>{combosLabel(km.openDocSearch, mac)}</kbd></b> from a free Midterms DA file that ships with the app</li>
-      <li><b>Smart blocks, Send to Doc, partner flowing</b> and the other tools, one step at a time</li>
-      <li><b>Nothing gets saved.</b> The practice round goes away when you're done</li>
+      <li><b>Doc search (<kbd>{combosLabel(km.openDocSearch, mac)}</kbd>)</b> with a sample Midterms DA file</li>
+      <li><b>Smart blocks, Send to Doc, partner flowing</b> and other tools</li>
+      <li><b>Nothing is saved.</b> The practice round is removed when you finish.</li>
     </ul>
     <div class="actions">
       <button class="primary" onclick={onstart}>Take the tour</button>
       <button class="ghost" onclick={onlater}>Maybe later</button>
     </div>
-    <p class="foot">You can always start it from Settings → Help → Replay tour.</p>
+    <p class="foot">You can start it later from Settings → Help → Replay tour.</p>
   </div>
 </div>
 

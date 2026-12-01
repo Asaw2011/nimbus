@@ -277,14 +277,14 @@
           <button class="p-btn" title={SIZES[id as SizeId].label} onclick={() => setTimerSize(id as SizeId)}>{id}</button>
         {/each}
       </div>
-      <button class="p-btn" class:on={placing} title="Move to a corner or edge of the screen" onclick={() => (placing = !placing)}>
+      <button class="p-btn" class:on={placing} title="Move to corner or edge" onclick={() => (placing = !placing)}>
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="6.5" y="2.5" width="3" height="3" fill="currentColor"/></svg>
       </button>
       <span class="p-sp" data-tauri-drag-region></span>
-      <button class="p-btn" title="Dock back into Nimbus" onclick={() => ondock?.(snapshot())}>
+      <button class="p-btn" title="Dock" onclick={() => ondock?.(snapshot())}>
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M6 1.5v6m0 0L3.5 5M6 7.5 8.5 5M2 10.5h8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <button class="p-btn" title="Close the timer" onclick={() => onclose(snapshot())}>✕</button>
+      <button class="p-btn" title="Close" onclick={() => onclose(snapshot())}>✕</button>
     </div>
     {#if placing}
       <div class="p-place" role="group" aria-label="Timer position">
@@ -310,7 +310,7 @@
       </span>
       <span class="t-sp"></span>
       {#if inTauri && onpopout}
-        <button class="t-x" title="Pop out: keep the timer on top of CardMirror and other apps" onclick={() => onpopout(snapshot())}>
+        <button class="t-x" title="Pop out (stays on top)" onclick={() => onpopout(snapshot())}>
           <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7 1.5h3.5V5M10.5 1.5 6 6M5 2.5H2.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       {/if}
@@ -323,7 +323,7 @@
     class="t-display"
     class:running
     class:finished
-    title={finished ? "Click to silence and reset" : undefined}
+    title={finished ? "Click to reset" : undefined}
     onclick={onDisplayClick}
     data-tauri-drag-region={popout && !finished ? "" : undefined}
   >
@@ -360,7 +360,7 @@
       </button>
     {/each}
   </div>
-  <div class="t-hint">{popout ? "Space starts/pauses · R resets" : "Adjust presets in Settings."}</div>
+  <div class="t-hint">{popout ? "Space: start/pause · R: reset" : "Edit presets in Settings"}</div>
   {#if popout}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="p-grip" title="Drag to resize" onpointerdown={startResize}></div>

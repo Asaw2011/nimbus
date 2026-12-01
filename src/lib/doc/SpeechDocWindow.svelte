@@ -101,10 +101,10 @@
 
 <div class="doc-window">
   <div class="window-bar">
-    <span class="title">Speech Doc</span>
+    <span class="title">Speech doc</span>
     <div class="bar-actions">
       <button class="search-btn" onclick={() => (showSearch = true)}>Find cards (⌘K)</button>
-      <button class="dock-btn" onclick={dockBack}>⤓ Dock back into Nimbus</button>
+      <button class="dock-btn" onclick={dockBack}>⤓ Dock</button>
     </div>
   </div>
   {#if ready}

@@ -57,18 +57,18 @@
     <div class="head">
       <div>
         <h1>Judges</h1>
-        <p class="sub">Every judge you've had, and what you wrote on their ballots.</p>
+        <p class="sub">Judges from your rounds and your ballot notes.</p>
       </div>
       <button class="close" onclick={onclose} aria-label="Close">×</button>
     </div>
     <div class="search">
-      <input bind:this={input} bind:value={query} placeholder="Search a judge's name (or something you wrote about them)" />
+      <input bind:this={input} bind:value={query} placeholder="Search by name or notes" />
     </div>
     <div class="list">
       {#if loading}
-        <p class="empty">Reading your flows…</p>
+        <p class="empty">Loading…</p>
       {:else if !judges.length}
-        <p class="empty">No judges yet. Fill in <b>Judges</b> on a round's home page, and add a ballot under <b>Judge decision</b> to keep notes on them.</p>
+        <p class="empty">No judges yet. Add judges on a round's home page and use <b>RFD</b> to keep notes.</p>
       {:else if !shown.length}
         <p class="empty">No judge matches "{query}".</p>
       {:else}

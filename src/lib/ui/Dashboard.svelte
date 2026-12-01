@@ -842,9 +842,9 @@
   {/if}
   <!-- Settings + Manual, pinned top-right like the flow view's icon buttons. -->
   <div class="corner">
-    <button class="icon-btn" onclick={() => (showJudges = true)} title="Judges - search every judge you've had and your notes on them"><Icon name="users" /><span class="btn-lbl">Judges</span></button>
+    <button class="icon-btn" onclick={() => (showJudges = true)} title="Search judges and notes"><Icon name="users" /><span class="btn-lbl">Judges</span></button>
     <button class="icon-btn" onclick={() => openSettings()} title="Settings (S)"><Icon name="settings" /><span class="btn-lbl">Settings</span></button>
-    <button class="icon-btn" onclick={() => (showManual = true)} title="Manual - how everything works (?)"><Icon name="book" /><span class="btn-lbl">Manual</span></button>
+    <button class="icon-btn" onclick={() => (showManual = true)} title="Manual (?)"><Icon name="book" /><span class="btn-lbl">Manual</span></button>
   </div>
   <div class="content">
     <!-- hero -->
@@ -890,7 +890,7 @@
         {/if}
 
         <div class="quick">
-          <button class="quick-link" onclick={openFlowFile} title="Open a .nimbus flow, or an Excel (.xlsx) flow - Verbatim's included">Open a flow</button>
+          <button class="quick-link" onclick={openFlowFile} title="Open a .nimbus or Excel flow">Open a flow</button>
           <span class="quick-dot" aria-hidden="true">·</span>
           <button class="quick-link" onclick={convert} disabled={converting}>{converting ? "Converting…" : "Convert"}</button>
         </div>
@@ -933,7 +933,7 @@
         {#if dupes.length > 0}
           <span
             class="dupe-badge"
-            title="This flow also exists at:&#10;{dupes.map((d) => d.path).join('\n')}&#10;&#10;Showing the live copy. The others are older leftovers - delete them in {fileApp} if you don't want them."
+            title="Other copies:&#10;{dupes.map((d) => d.path).join('\n')}&#10;&#10;This is the current one. You can delete the others in {fileApp}."
           >{dupes.length + 1} copies</span>
         {/if}
         <span class="row-sp"></span>
@@ -950,8 +950,8 @@
     <div class="tourney-head centered">
       <h2 class="section">TOURNAMENTS</h2>
       {#if !creatingTourney}
-        <button class="plain-plus" title="New tournament - name it, then pick the folder its flows go in" aria-label="New tournament" onclick={() => (creatingTourney = true)}><Icon name="plus" size="15" /></button>
-        <button class="plain-link" title="Use a folder you already have (in Dropbox, say) as a tournament. Nothing is moved or copied." onclick={linkFolder}>Link a folder…</button>
+        <button class="plain-plus" title="New tournament" aria-label="New tournament" onclick={() => (creatingTourney = true)}><Icon name="plus" size="15" /></button>
+        <button class="plain-link" title="Use an existing folder as a tournament" onclick={linkFolder}>Link a folder…</button>
       {/if}
     </div>
     {#if creatingTourney}
@@ -970,7 +970,7 @@
           <button class="nt-create" disabled={!tourneyName.trim() || tourneyBusy} onclick={newTournament}>Create</button>
           <button class="nt-cancel" onclick={cancelNewTournament}>Cancel</button>
         </div>
-        <div class="nt-where">The name is just what Nimbus shows. Next you pick the folder its flows go in - or make one with <b>New folder</b> in the picker. Renaming either one never breaks the other.</div>
+        <div class="nt-where">Next, choose or create the folder its flows are saved in.</div>
         {#if tourneyError}<div class="nt-error">{tourneyError}</div>{/if}
       </div>
     {/if}
@@ -1063,17 +1063,17 @@
             <span class="t-sp"></span>
             <div class="folder-actions">
               <button class="act-btn" title="Rename tournament" onclick={() => { renamingTourney = t.id; renameTourneyText = t.name; }}><Icon name="pencil" size="13" /></button>
-              <button class="act-btn" title="Show this tournament's folder in {fileApp}" onclick={() => revealTournament(t)}><Icon name="folder-open" size="13" /></button>
-              <button class="act-btn" title="Hide this tournament from Nimbus. Nothing is deleted - the folder and its flows stay on your computer." onclick={() => tournaments.unlink(t.id)}>Unlink</button>
+              <button class="act-btn" title="Show in {fileApp}" onclick={() => revealTournament(t)}><Icon name="folder-open" size="13" /></button>
+              <button class="act-btn" title="Remove from Nimbus. The folder and its flows aren't deleted." onclick={() => tournaments.unlink(t.id)}>Unlink</button>
             </div>
             <button class="folder-new" title="New flow in this tournament" onclick={() => (choosing = { home: false, t })}><Icon name="plus" size="13" /> New flow</button>
           </div>
         {/if}
         {#if tournaments.missing.includes(t.id)}
           <div class="t-missing">
-            <span>Folder not found - it may have been renamed or moved (or Dropbox hasn't synced it yet).</span>
-            <button class="mini-btn" title="Pick this tournament's folder where it is now" onclick={async () => { if (await tournaments.relink(t.id)) await reloadFlows(); }}>Find it…</button>
-            <button class="mini-btn" title="Hide this tournament from Nimbus. Nothing is deleted." onclick={() => tournaments.unlink(t.id)}>Unlink</button>
+            <span>Folder not found. It may have been moved or renamed, or hasn't synced yet.</span>
+            <button class="mini-btn" title="Locate folder" onclick={async () => { if (await tournaments.relink(t.id)) await reloadFlows(); }}>Find it…</button>
+            <button class="mini-btn" title="Remove from Nimbus. Nothing is deleted." onclick={() => tournaments.unlink(t.id)}>Unlink</button>
           </div>
         {/if}
         {#if !collapsed.includes(t.id)}
@@ -1082,7 +1082,7 @@
               {@render flowRow(file, dupes)}
             {/each}
             {#if flowsScanned && rowsFor(t).length === 0}
-              <p class="empty-hint row-empty">Empty. Drag a flow here, or press New flow.</p>
+              <p class="empty-hint row-empty">No flows. Drag one here or click New flow.</p>
             {/if}
           </div>
         {/if}
@@ -1111,7 +1111,7 @@
             {@render flowRow(file, dupes)}
           {/each}
           {#if rowsFor(homeTourney).length === 0}
-            <p class="empty-hint row-empty">No flows yet - press New flow, or Start flowing above.</p>
+            <p class="empty-hint row-empty">No flows yet.</p>
           {/if}
         </div>
       </section>

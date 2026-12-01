@@ -1820,13 +1820,13 @@
     <button class="tb-btn" class:active={markActive("italic", selTick)} onclick={() => mark("italic")} title="Italic ({keyHint('docItalic')})"><i>I</i></button>
     <button class="tb-btn" class:active={markActive("strikethrough", selTick)} onclick={() => mark("strikethrough")} title="Strikethrough"><s>S</s></button>
     <div class="toolbar-sep"></div>
-    <span class="hl-label" title="Highlight (spoken text)">Hl</span>
+    <span class="hl-label" title="Highlight">Hl</span>
     {#each HL_COLORS as c}
       <button class="hl-swatch" style="background:{c.css}" onclick={() => setHighlight(c.name)} title="Highlight {c.name}" aria-label="Highlight {c.name}"></button>
     {/each}
     <button class="hl-swatch clear" onclick={() => setHighlight("none")} title="Clear highlight">⌀</button>
     <div class="std-wrap">
-      <button class="tb-btn" class:active={stdOpen} onclick={() => (stdOpen = !stdOpen)} title="Standardize highlighting across the doc">Std ▾</button>
+      <button class="tb-btn" class:active={stdOpen} onclick={() => (stdOpen = !stdOpen)} title="Standardize highlighting">Std ▾</button>
       {#if stdOpen}
         <div class="std-backdrop" role="presentation" onclick={() => (stdOpen = false)}></div>
         <div class="std-pop">
@@ -1848,16 +1848,16 @@
       {/if}
     </div>
     <div class="toolbar-sep"></div>
-    <button class="tb-btn" class:active={quickOpen} onclick={() => (quickOpen = true)} title="Quick cards - save & reuse snippets ({keyHint('docQuickCards')})">★ Quick</button>
+    <button class="tb-btn" class:active={quickOpen} onclick={() => (quickOpen = true)} title="Quick cards ({keyHint('docQuickCards')})">★ Quick</button>
     <button class="tb-btn icon" class:active={searchOpen} onclick={openSearch} title="Find in doc ({keyHint('docFind')})">⌕</button>
-    <button class="tb-btn read" class:active={readMode} onclick={toggleReadMode} title="Read mode - show only the read-aloud text">Read</button>
-    <button class="tb-btn" onclick={clearDoc} title="Clear the whole document">Clear Doc</button>
-    <button class="tb-btn" onclick={exportDoc} title="Export a plain .docx of everything here (keeps analytics)">Export</button>
-    <button class="tb-btn send" onclick={sendDoc} title="Send the speech doc as .docx (analytics stripped)">Send</button>
+    <button class="tb-btn read" class:active={readMode} onclick={toggleReadMode} title="Read mode (read-aloud text only)">Read</button>
+    <button class="tb-btn" onclick={clearDoc} title="Clear doc">Clear doc</button>
+    <button class="tb-btn" onclick={exportDoc} title="Export .docx (keeps analytics)">Export</button>
+    <button class="tb-btn send" onclick={sendDoc} title="Send .docx (no analytics)">Send</button>
     {#if sendStatus}<span class="send-status">{sendStatus}</span>{/if}
     <div class="toolbar-sep"></div>
     {#if settings.readers.length}
-      <div class="read-time" title="Estimated read-aloud time (tags + analytics + highlighted words) at each reader's words-per-minute - set in Settings">
+      <div class="read-time" title="Words read aloud and read time per reader (speeds in Settings)">
         <span class="rt-words">{spokenWords.toLocaleString()}</span>
         {#each settings.readers as r (r.name)}
           <span class="rt-reader"><span class="rt-name">{r.name}</span> {readTime(spokenWords, r.wpm)}</span>
@@ -1866,17 +1866,17 @@
       <div class="toolbar-sep"></div>
     {/if}
     {#if onexpand}
-      <button class="tb-btn labeled" onclick={onexpand} title={expanded ? "Shrink the doc back to a side panel" : "Maximize the doc to fill the window"}>
+      <button class="tb-btn labeled" onclick={onexpand} title={expanded ? "Shrink to side panel" : "Maximize"}>
         <span class="tb-ic">{expanded ? "⇥" : "⤢"}</span>{expanded ? "Shrink" : "Maximize"}
       </button>
     {/if}
     {#if onpopout}
-      <button class="tb-btn labeled" onclick={onpopout} title={poppedOut ? "Dock the doc back into Nimbus" : "Pop the doc out into its own window"}>
+      <button class="tb-btn labeled" onclick={onpopout} title={poppedOut ? "Dock" : "Pop out to a window"}>
         <span class="tb-ic">{poppedOut ? "⤓" : "⇱"}</span>{poppedOut ? "Dock" : "Pop out"}
       </button>
     {/if}
-    <button class="tb-btn icon" class:active={showOutline} onclick={() => (showOutline = !showOutline)} title="Toggle the heading outline">☰</button>
-    <span class="doc-label">Speech Doc</span>
+    <button class="tb-btn icon" class:active={showOutline} onclick={() => (showOutline = !showOutline)} title="Toggle outline">☰</button>
+    <span class="doc-label">Speech doc</span>
   </div>
 
   {#if searchOpen}
@@ -1932,7 +1932,7 @@
         onpointerdown={startOutlineResize}
         role="separator"
         aria-orientation="vertical"
-        title="Drag to resize the outline"
+        title="Drag to resize"
       ></div>
     {/if}
     <div

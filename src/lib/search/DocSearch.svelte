@@ -516,14 +516,14 @@
           <span class="ds-scopeinfo">indexing {contentIndex.built}/{contentIndex.total}…</span>
           <button
             class="ds-scopebtn stop"
-            title="Stop indexing. Everything scanned so far is kept."
+            title="Stop indexing (progress is kept)"
             onclick={() => contentIndex.stop()}
           >■ Stop</button>
         {:else}
           {#if coverage.indexed < coverage.local}
             <button
               class="ds-scopebtn go"
-              title="Read {coverage.local - coverage.indexed} document{coverage.local - coverage.indexed === 1 ? '' : 's'} to make their contents searchable. You can stop at any time."
+              title="Index {coverage.local - coverage.indexed} document{coverage.local - coverage.indexed === 1 ? '' : 's'} for content search"
               onclick={() => startIndex()}
             >⌕ Index {(coverage.local - coverage.indexed).toLocaleString()} doc{coverage.local - coverage.indexed === 1 ? "" : "s"}</button>
           {:else if contentIndex.ready}
@@ -540,7 +540,7 @@
           {#if coverage.offline > 0}
             <button
               class="ds-scopeinfo link warn"
-              title="{coverage.offline.toLocaleString()} document{coverage.offline === 1 ? ' is' : 's are'} stored online only and {coverage.offline === 1 ? 'was' : 'were'} skipped. Indexing {coverage.offline === 1 ? 'it' : 'them'} downloads {coverage.offline === 1 ? 'it' : 'them'} to this computer."
+              title="{coverage.offline.toLocaleString()} online-only document{coverage.offline === 1 ? '' : 's'} skipped. Indexing downloads {coverage.offline === 1 ? 'it' : 'them'}."
               onclick={() => startIndex(false, true)}
             >⇣ {coverage.offline.toLocaleString()} not downloaded</button>
           {/if}
@@ -586,19 +586,18 @@
         <div class="ds-msg">
           {#if contentIndex.building}
             Indexing document contents… {contentIndex.built}/{contentIndex.total}
-            <div class="ds-msgsub">Stop at any time - what's been scanned is kept.</div>
+            <div class="ds-msgsub">You can stop anytime. Progress is kept.</div>
           {:else if !contentIndex.ready}
-            Nothing is indexed yet.
+            Nothing indexed yet.
             <div class="ds-msgsub">
-              Searching by content needs to read your documents once. Press
-              <b>Index</b> above to start - it can be stopped at any time.
+              Press <b>Index</b> above to read your documents for content search.
             </div>
           {:else}
             Type a tagline / card / block to find which docs contain it.
             {#if coverage.indexed < coverage.local}
               <div class="ds-msgsub">
                 Searching {coverage.indexed.toLocaleString()} of
-                {coverage.local.toLocaleString()} documents - press <b>Index</b> to cover the rest.
+                {coverage.local.toLocaleString()} documents. Press <b>Index</b> for the rest.
               </div>
             {/if}
           {/if}
@@ -612,9 +611,9 @@
             {#if coverage.indexed < coverage.local || coverage.offline > 0}
               <div class="ds-msgsub">
                 {coverage.indexed.toLocaleString()} of {coverage.local.toLocaleString()} documents
-                are indexed{coverage.offline > 0
-                  ? `, and ${coverage.offline.toLocaleString()} more are stored online only`
-                  : ""}. It may be in one that hasn't been read yet.
+                indexed{coverage.offline > 0
+                  ? `, ${coverage.offline.toLocaleString()} online only`
+                  : ""}.
               </div>
             {/if}
           {/if}

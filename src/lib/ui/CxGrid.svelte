@@ -179,7 +179,7 @@
     <div class="cx-top" class:unset={!current}>
       <span class="cx-of">Cross-ex of</span>
       {#if onopen}
-        <div class="cx-seg" role="tablist" aria-label="Which speech is being cross-examined">
+        <div class="cx-seg" role="tablist" aria-label="Speech being cross-examined">
           {#each options as o (o.name)}
             <button
               class="cx-sp"
@@ -188,9 +188,9 @@
               aria-selected={current?.name === o.name}
               title={current
                 ? current.name === o.name
-                  ? `This page is the ${o.name} cross-ex`
-                  : `Go to the ${o.name} cross-ex (made the first time)`
-                : `Label this page as the ${o.name} cross-ex`}
+                  ? `${o.name} cross-ex`
+                  : `Open ${o.name} cross-ex`
+                : `Set as ${o.name} cross-ex`}
               onclick={() => pick(o)}
             >{o.name}</button>
           {/each}
@@ -202,7 +202,7 @@
         {#if current}
           {asker ? `${asker} asks, ${answerer} answers` : ""}
         {:else}
-          Pick the speech
+          Choose a speech
         {/if}
       </span>
     </div>

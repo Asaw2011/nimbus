@@ -163,7 +163,7 @@
   ondrop={draggingPanel ? dropPanel : draggingChip ? dropChip : undefined}
 >
   <div class="picker" bind:this={pickerEl} role="list">
-    <span class="picker-label">On the desk:</span>
+    <span class="picker-label">Showing:</span>
     {#each sheets as s, i (s.id)}
       <!-- div, not button: WebKit won't start HTML5 drags from buttons -->
       <div
@@ -173,7 +173,7 @@
         class:drag-before={chipOverIdx === i && chipBefore && draggingChip !== s.id}
         class:drag-after={chipOverIdx === i && !chipBefore && draggingChip !== s.id}
         style="--stripe: {sheetAccent(s)}"
-        title="Click: toggle · Shift-click: solo · Drag: reorder · ⌘{i + 1}"
+        title="Show or hide (⌘{i + 1})"
         role="button"
         tabindex="0"
         draggable="true"
@@ -198,7 +198,7 @@
       <button class="bulk-btn" onclick={() => onset([])}>All</button>
       <button class="bulk-btn" onclick={() => onset(sheets.map((s) => s.id))}>None</button>
     </span>
-    <span class="picker-hint">shift-click = solo · ⌘1–9 toggle</span>
+    <span class="picker-hint">Shift-click to show one · Drag to reorder</span>
   </div>
 
   <div
@@ -254,7 +254,7 @@
         ></div>
       {/if}
     {:else}
-      <p class="none">Nothing on the desk - pick flows above.</p>
+      <p class="none">No flows shown. Pick some above.</p>
     {/each}
   </div>
 </div>

@@ -36,7 +36,7 @@
   );
   /** The "Now answering" chip's tooltip, with the user's own keys. */
   const ansKeysTip = $derived(
-    `Your next answer gets this number, then it moves on by itself. ‹ › to skip around (${combosLabel(settings.keymap.answerPrev, isMac)} / ${combosLabel(settings.keymap.answerNext, isMac)}), + to group.`,
+    `Next answer number. ‹ › to change (${combosLabel(settings.keymap.answerPrev, isMac)} / ${combosLabel(settings.keymap.answerNext, isMac)}), + to group`,
   );
   // Off-case pages start at the 1NC, overviews at the block - like the
   // prototype sheets in a Verbatim flow template. No wasted columns.
@@ -661,10 +661,10 @@
   <div class="edge-fade top" class:on={moreAbove}></div>
   <div class="edge-fade bottom" class:on={moreBelow}></div>
   {#if starsAbove > 0}
-    <button class="star-pill top" onclick={() => scrollToStar(-1)} title="Scroll to the nearest starred argument above">★ {starsAbove} above ↑</button>
+    <button class="star-pill top" onclick={() => scrollToStar(-1)} title="Previous star">★ {starsAbove} above ↑</button>
   {/if}
   {#if starsBelow > 0}
-    <button class="star-pill bottom" onclick={() => scrollToStar(1)} title="Scroll to the nearest starred argument below">★ {starsBelow} below ↓</button>
+    <button class="star-pill bottom" onclick={() => scrollToStar(1)} title="Next star">★ {starsBelow} below ↓</button>
   {/if}
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -728,7 +728,7 @@
               class:restoring={restores}
               title={restores
                 ? "Bring the other column back"
-                : `Collapse ${otherLane ? "your partner's" : "your"} column - view only, it changes nothing you send to the doc`}
+                : `Collapse ${otherLane ? "partner's" : "your"} column`}
               onclick={(e) => { e.stopPropagation(); store.toggleLane(speech.id); }}
             >{restores ? "⇥" : "⇤"}</button>
           {/if}
@@ -742,9 +742,9 @@
               <b>{spanHeading(ansPrefix, cur)}</b>
               <button onclick={(e) => { e.stopPropagation(); store.round && answerNumbers.step(store.round, sheet, c, "next"); }} aria-label="Next argument">›</button>
               <button onclick={(e) => { e.stopPropagation(); store.round && answerNumbers.step(store.round, sheet, c, cur.b > cur.a ? "ungroup" : "group"); }}
-                title={cur.b > cur.a ? "Un-group the last one" : "Also answer the next one (group, e.g. 2-3)"}>{cur.b > cur.a ? "−" : "+"}</button>
+                title={cur.b > cur.a ? "Ungroup" : "Group with next"}>{cur.b > cur.a ? "−" : "+"}</button>
               {#if gaps.length}
-                <span class="ans-gap" title="No answer is numbered {gaps.join(', ')} yet - skipped on purpose, or missed?">⚠{gaps.length > 2 ? `${gaps.length}` : gaps.join(",")}</span>
+                <span class="ans-gap" title="Missing: {gaps.join(', ')}">⚠{gaps.length > 2 ? `${gaps.length}` : gaps.join(",")}</span>
               {/if}
             </span>
           {:else if c >= sheet.startCol && answerNumbers.needsSide(store.round, c, sheet)}
@@ -754,7 +754,7 @@
               class="ans-ctr ask"
               ondblclick={(e) => e.stopPropagation()}
               onclick={(e) => { e.stopPropagation(); const sd = speech.side; if (store.round && (sd === "aff" || sd === "neg")) answerNumbers.pickSide(store.round, sd); }}
-              title="Answer numbers: click if you give this speech, and your answers here get numbered"
+              title="Number my answers in this column"
             ># mine</button>
           {/if}
         {/if}
@@ -766,7 +766,7 @@
            Part of the sticky header row, so it pushes the flow down instead of
            covering anything, and can't be clipped at a window edge. -->
       <div class="ans-tip" role="note" style={viewW ? `width: ${viewW}px` : ""}>
-        <span><b>Answer numbers:</b> each answer you add gets the next number. <b>Click a number</b> to group it with the one before or after, slide it up or down, or mark it <b>No number</b> for an overview.</span>
+        <span><b>Answer numbers:</b> each new answer gets the next number. Click a number to group or change it.</span>
         <button onclick={() => { settings.answerNumbersTipSeen = true; settings.save(); }}>Got it</button>
       </div>
     {/if}

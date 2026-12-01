@@ -50,7 +50,7 @@
     <button class="qcp-x" onclick={onclose} aria-label="Close">×</button>
   </div>
   <input class="qcp-search" bind:value={query} placeholder="Search…" spellcheck="false" />
-  <p class="qcp-hint">Drag a card onto the flow, or click to drop it in the current cell.</p>
+  <p class="qcp-hint">Drag a card onto the flow or click to add it to the current cell.</p>
   <div class="qcp-list">
     {#if results.length === 0}
       <div class="qcp-empty">
@@ -65,7 +65,7 @@
         <div
           class="qcp-item"
           draggable="true"
-          title="Drag onto the flow, or click to drop in the current cell"
+          title="Drag or click to insert"
           ondragstart={(e) => onDragStart(e, c)}
           ondragend={() => (dragging = false)}
           onclick={() => drop(c)}

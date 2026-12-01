@@ -421,12 +421,12 @@
       ondrop={onDrop}
     >
       <div class="tray-head">
-        <button class:on={tab === "suggest"} onclick={() => (tab = "suggest")} title="Blocks from your files that answer the arguments on this page - click one to put it in your next speech">
+        <button class:on={tab === "suggest"} onclick={() => (tab = "suggest")} title="Blocks that answer this page">
           Suggestions{list.length ? ` (${list.length})` : ""}
         </button>
-        <button class:on={tab === "overviews"} onclick={() => (tab = "overviews")} title="Overview blocks for this page - the first block under each 'Main' heading in its file">Overviews</button>
-        <button class:on={tab === "file"} onclick={() => (tab = "file")} title="Browse this page's file and click or drag any block onto the flow">File</button>
-        <button class:on={tab === "kit"} onclick={() => (tab = "kit")} title="Your kit: the files Nimbus uses for this round. Add files here and pick which page uses which file">
+        <button class:on={tab === "overviews"} onclick={() => (tab = "overviews")} title="Overviews for this page">Overviews</button>
+        <button class:on={tab === "file"} onclick={() => (tab = "file")} title="Browse this page's file">File</button>
+        <button class:on={tab === "kit"} onclick={() => (tab = "kit")} title="Files for this round">
           Kit{smartKit.all.length ? ` (${smartKit.all.length})` : ""}
         </button>
         <span class="beta">BETA</span>
@@ -438,13 +438,13 @@
         <div class="answering">
           <span class="label">Answering</span>
           <div class="seg">
-            <button class:on={answering === "2AC"} onclick={() => smartKit.setSpeechMode("2AC")} title="Suggestions, files and overviews for your {n2AC}">{n2AC}</button>
-            <button class:on={answering === "1AR"} onclick={() => smartKit.setSpeechMode("1AR")} title="Suggestions, files and overviews for your {n1AR}">{n1AR}</button>
+            <button class:on={answering === "2AC"} onclick={() => smartKit.setSpeechMode("2AC")} title="Answer as the {n2AC}">{n2AC}</button>
+            <button class:on={answering === "1AR"} onclick={() => smartKit.setSpeechMode("1AR")} title="Answer as the {n1AR}">{n1AR}</button>
           </div>
           {#if smartKit.speechMode === "auto"}
-            <span class="dim" title="Switches to the {n1AR} by itself once the neg's next speech is flowed on any page">auto</span>
+            <span class="dim" title="Switches to the {n1AR} when the neg's next speech is flowed">auto</span>
           {:else}
-            <button class="mini" onclick={() => smartKit.setSpeechMode("auto")} title="Go back to switching by itself ({n2AC}, then the {n1AR} once the neg's next speech is flowed)">auto</button>
+            <button class="mini" onclick={() => smartKit.setSpeechMode("auto")} title="Switch automatically">auto</button>
           {/if}
         </div>
       {/if}
@@ -452,14 +452,14 @@
       {#if tab === "suggest"}
         <div class="body">
           {#if !smartKit.all.length}
-            <p class="empty">Add your files for this round in <b>Round kit</b>, and blocks that answer what the other team says will show up here.</p>
+            <p class="empty">Add files for this round in <b>Kit</b> to get suggestions.</p>
           {:else if !side}
-            <p class="empty">Pick which side you're on in <b>Round kit</b>.</p>
+            <p class="empty">Pick your side in <b>Kit</b>.</p>
           {:else}
             {#if side === "aff" && answering !== "1AR"}
-              <label class="starter-switch" title="Ticked: each off-case page lists every block under its position in your {n2AC} file (found by the page's name), and the neg's arguments there get answers too. Unticked: only your advantage pages. Doesn't apply on the {n1AR}.">
+              <label class="starter-switch" title="On: each off-case page lists every block for its position in your {n2AC} file, matched by page name. Off: advantage pages only. Not used for the {n1AR}.">
                 <input type="checkbox" checked={settings.smartStarters} onchange={(e) => toggleStarters((e.currentTarget as HTMLInputElement).checked)} />
-                <span><b>{n2AC} off-case</b> - every {n2AC} block for each off-case page{#if !settings.smartStarters}<span class="dim">{" (off: advantages only)"}</span>{/if}</span>
+                <span><b>{n2AC} off-case blocks</b>{#if !settings.smartStarters}<span class="dim">{" (off: advantages only)"}</span>{/if}</span>
               </label>
               {#if settings.smartStarters && twoAC.length && onsendpages}
                 <!-- Everything you've put in your 2AC, page by page, and one
@@ -472,7 +472,7 @@
                       class="insert send-all"
                       disabled={!twoACReady.length}
                       onclick={() => onsendpages?.(twoACReady.map((p) => p.sheetId), twoACReady[0].toCol)}
-                      title="Send every page's {n2AC} to the speech doc, each under its page name, in this order (drag ⋮⋮ to change it)"
+                      title="Send all pages to the doc in this order"
                     >Send all to doc</button>
                   </div>
                   {#each twoAC as p, i (p.sheetId)}
@@ -512,7 +512,7 @@
                         yOver = null;
                       }}
                     >
-                      <span class="y-grip" title="Drag to reorder - Send all goes in this order" aria-hidden="true">⋮⋮</span>
+                      <span class="y-grip" title="Drag to reorder" aria-hidden="true">⋮⋮</span>
                       <button class="where y-page" onclick={() => onjump(p.sheetId, 1, p.toCol)} title="Go to this page">
                         <span class="sheet">{p.title || "Untitled"}</span>
                       </button>
@@ -521,7 +521,7 @@
                         class="insert"
                         disabled={!p.count}
                         onclick={() => onsendpages?.([p.sheetId], p.toCol)}
-                        title="Send this page's {n2AC} to the speech doc"
+                        title="Send page to doc"
                       >Send</button>
                     </div>
                   {/each}
@@ -536,7 +536,7 @@
                         <span class="speech">{n2AC} blocks</span>
                         <span class="said">from {st.fileName}</span>
                       </button>
-                      <button class="dismiss" onclick={() => smartKit.dismissStarter(st)} title="Hide this page's list">×</button>
+                      <button class="dismiss" onclick={() => smartKit.dismissStarter(st)} title="Hide">×</button>
                     </div>
                     {#each st.blocks as b (b.id)}
                       {@const fid = `${st.key}:${b.id}`}
@@ -546,7 +546,7 @@
                         role="listitem"
                         draggable="true"
                         ondragstart={(e) => dragBlock(e, b.node, st.file)}
-                        title="Insert puts it in line for you - or drag it onto any cell"
+                        title="Insert, or drag onto any cell"
                       >
                         <span class="btitle" title={b.answers ? `${b.title}\nAnswers: “${b.answers.s.said}”` : b.title}>
                           {b.title}
@@ -560,12 +560,12 @@
                     {/each}
                   </div>
                 {:else}
-                  <p class="hint">Nothing here right now. Each off-case page named for its position ("Midterms DA", "States CP") lists every block under that position in your {n2AC} file.</p>
+                  <p class="hint">No off-case blocks. Name off-case pages for their position ("Midterms DA", "States CP") to list their {n2AC} blocks.</p>
                 {/each}
               {/if}
             {/if}
             {#if !list.length}
-              <p class="empty">No suggestions right now. They appear when the other team's argument matches a block in your kit and your answer cell is still empty.</p>
+              <p class="empty">No suggestions. They show up when an argument matches a block in your kit and your answer cell is empty.</p>
             {/if}
           {/if}
           {#if smartKit.all.length && side && list.length}
@@ -580,7 +580,7 @@
                     <span class="speech">{laneAbbr(speeches[s.fromCol], store.laneHere)}</span>
                     <span class="said">“{s.said}”</span>
                   </button>
-                  <button class="dismiss" onclick={() => smartKit.dismiss(s)} title="Not this one">×</button>
+                  <button class="dismiss" onclick={() => smartKit.dismiss(s)} title="Dismiss">×</button>
                 </div>
                 {#each s.matches as m, i (m.block.id)}
                   <div
@@ -588,7 +588,7 @@
                     role="listitem"
                     draggable="true"
                     ondragstart={(e) => dragBlock(e, m.block.node, m.block.file)}
-                    title="Insert puts it in line for you - or drag it onto any cell"
+                    title="Insert, or drag onto any cell"
                   >
                     <span class="btitle" title={[...m.block.trail, m.block.title].join(" › ")}>{blockLabel(m.block.title)}</span>
                     <span class="count">{m.block.cardCount} {m.block.cardCount === 1 ? "card" : "cards"}</span>
@@ -600,7 +600,7 @@
               </div>
             {/each}
             {#if list.length > SHOWN}
-              <p class="empty">+{list.length - SHOWN} older - answer or × some of these to see them.</p>
+              <p class="empty">+{list.length - SHOWN} older. Answer or dismiss some to see them.</p>
             {/if}
           {/if}
         </div>
@@ -610,7 +610,7 @@
             <p class="empty">Open a sheet to see its file.</p>
           {:else if !sheetFile}
             <p class="empty">
-              <b>{sheet.title || "This sheet"}</b> isn't linked to a file in your kit. Add its file, or pick one under <b>Kit</b>.
+              <b>{sheet.title || "This sheet"}</b> isn't linked to a kit file. Add its file or pick one under <b>Kit</b>.
             </p>
           {:else}
             <div class="from">
@@ -620,18 +620,18 @@
                 {sheetFile.name.replace(/\.(docx|cmir)$/i, "")}{#if sheetFile.scope}<span class="dim"> › </span>{sheetFile.scope.text}{/if}
               </span>
               {#if sheetFile.scope && tab === "file"}
-                <button class="mini" onclick={toggleWholeFile} title="Only this sheet's section is used for suggestions either way">
+                <button class="mini" onclick={toggleWholeFile} title="Changes the view only. Suggestions use this sheet's section.">
                   {wholeFile ? "Just this section" : "Whole file"}
                 </button>
               {/if}
             </div>
             {#if needsPick}
               <p class="nudge">
-                Your advantage pages get nothing from <b>{sheetFile.name.replace(/\.(docx|cmir)$/i, "")}</b> yet - it has no <b>Case</b> section, or none is picked.
+                No sections of <b>{sheetFile.name.replace(/\.(docx|cmir)$/i, "")}</b> are picked for advantage pages.
                 <button class="mini" onclick={() => { tab = "kit"; pickingFor = sheetFile?.key ?? null; pickOpen = new Set(); }}>Pick its sections</button>
               </p>
             {:else if !canInsert}
-              <p class="hint">Click a cell first, then click a block to put it there - or drag it onto any cell.</p>
+              <p class="hint">Click a cell, then a block to insert it. Or drag a block onto any cell.</p>
             {/if}
 
             {#if tab === "overviews"}
@@ -645,7 +645,7 @@
                   draggable="true"
                   ondragstart={(e) => dragBlock(e, o.node, o.file)}
                   onclick={() => void grab(o.node, `ov${i}`, o.file)}
-                  title="Click to put in the selected cell · drag onto any cell"
+                  title="Click to insert · drag onto a cell"
                 >
                   <span class="ovsec">{o.section}</span>
                   <span class="ovblock">{o.node.text}</span>
@@ -653,8 +653,8 @@
                 </div>
               {:else}
                 <p class="empty">
-                  No overviews found. Nimbus looks for sections with a heading named <b>Main</b> and takes the first block under each one
-                  - and when you're aff, the first block of each advantage in a 2AC file's <b>CASE</b> section.
+                  No overviews found. Overviews are the first block under each <b>Main</b> heading, and on aff,
+                  the first block of each advantage in a 2AC file's <b>CASE</b> section.
                 </p>
               {/each}
             {:else}
@@ -724,23 +724,23 @@
                 class="pin"
                 class:on={pinned}
                 onclick={() => (pinned ? smartKit.unpin(f.key) : smartKit.pin(f.key))}
-                title={pinned ? "In every round - click to keep it in this round only" : "Keep this file in every round"}
+                title={pinned ? "Unpin (this round only)" : "Pin to every round"}
               >📌</button>
-              <span class="fname" title={f.key.startsWith("copy:") ? "Not found in your Doc Search library, so Nimbus keeps a copy made when you dropped it. Drop it again to update it." : f.key}>
+              <span class="fname" title={f.key.startsWith("copy:") ? "Saved copy (not in your Doc Search library). Drop the file again to update it." : f.key}>
                 {f.name.replace(/\.(docx|cmir)$/i, "")}
                 {#if f.key.startsWith("copy:")}<span class="copytag">copy</span>{/if}
               </span>
               <span class="fmeta" class:err={!!p?.error}>
                 {p ? (p.error ? p.error : `${p.blocks.length} blocks`) : "reading…"}
               </span>
-              <label class="gen" title="ALSO offer this file's blocks on every other sheet (T, theory, framework). It keeps its own pages either way.">
+              <label class="gen" title="Also suggest on every other sheet (T, theory, framework)">
                 <input type="checkbox" checked={!!f.general} onchange={(e) => smartKit.setGeneral(f.key, (e.currentTarget as HTMLInputElement).checked)} />
                 every sheet
               </label>
               <button
                 class="dismiss"
                 onclick={() => smartKit.remove(f.key)}
-                title={pinned ? "Remove from the library (every round)" : "Remove from this round"}
+                title={pinned ? "Remove from every round" : "Remove from this round"}
               >×</button>
             </div>
             <!-- Its own line, under the name: tags inside the (ellipsized) name
@@ -749,18 +749,18 @@
               {@const adv = smartKit.advSummary(f.key)}
               <div class="fsub">
                 {#if smartKit.wrongSide(f.key)}
-                  <span class="copytag offside" title="A {smartKit.fileSide(f.key)} file - not used while you're {side}. You can still pick it for a sheet below.">not used when {side}</span>
+                  <span class="copytag offside" title="{smartKit.fileSide(f.key)} file, not used when {side}. You can still pick it for a sheet below.">not used when {side}</span>
                 {:else}
                   {#if smartKit.isCaseNeg(f.key)}
-                    <span class="copytag casetag" title="When you're neg: used on every advantage page">case neg</span>
+                    <span class="copytag casetag" title="Neg: used on every advantage page">case neg</span>
                   {:else if smartKit.isOneAR(f.key)}
-                    <span class="copytag casetag" title="When you're aff: answers the neg's second speech - only suggested into your {n1AR}. Advantage pages use the sections picked here; each off-case page uses its own section.">{n1AR}</span>
+                    <span class="copytag casetag" title="Aff: suggested only into your {n1AR}. Advantage pages use the sections picked here. Off-case pages use their own section.">{n1AR}</span>
                   {:else}
-                    <span class="copytag casetag" title="When you're aff: only suggested into your {n2AC}. Advantage pages use the sections picked here; each off-case page uses its own section.">{n2AC}</span>
+                    <span class="copytag casetag" title="Aff: suggested only into your {n2AC}. Advantage pages use the sections picked here. Off-case pages use their own section.">{n2AC}</span>
                   {/if}
-                  <button class="advuse" class:empty={adv.empty} class:open={pickingFor === f.key} onclick={() => openPicker(f.key)} title="Which sections of this file Nimbus answers from on your advantage pages - your Case and Turns pockets, say. 'Auto' picks case-named sections and any section named for the advantage.">
+                  <button class="advuse" class:empty={adv.empty} class:open={pickingFor === f.key} onclick={() => openPicker(f.key)} title="Sections used on advantage pages. Auto picks sections named Case or named for the advantage.">
                     Adv pages use:
-                    {#if adv.empty}<b>nothing yet - pick sections</b>{:else}<b>{adv.text}</b>{#if adv.auto}<span class="dim">{" (auto)"}</span>{/if}{/if}
+                    {#if adv.empty}<b>none, pick sections</b>{:else}<b>{adv.text}</b>{#if adv.auto}<span class="dim">{" (auto)"}</span>{/if}{/if}
                     <span class="dim">▾</span>
                   </button>
                 {/if}
@@ -784,7 +784,7 @@
             </div>
             <p class="pick-hint">
               Tick what your <b>advantage pages</b> use from this file.
-              {#if smartKit.isCaseNeg(key)}Off-case pages aren't affected.{:else}Off-case pages always use their own section, found by the page's name.{/if}
+              {#if smartKit.isCaseNeg(key)}Off-case pages aren't affected.{:else}Off-case pages use their own section, matched by page name.{/if}
             </p>
             <div class="pick-modes">
               <button class:on={isAuto} onclick={() => smartKit.setAdvSections(key, null)} title={smartKit.isCaseNeg(key) ? "The whole case neg" : "Sections named Case, plus one named for the advantage"}>Auto</button>
@@ -838,18 +838,18 @@
           {#each smartKit.library as f (f.key)}
             {@render fileRow(f, true)}
           {:else}
-            <p class="empty">Pin 📌 a file below to keep it in every round - T, theory, framework, your case neg.</p>
+            <p class="empty">Pin 📌 a file to keep it in every round (T, theory, framework, case neg).</p>
           {/each}
 
           <div class="section">This round</div>
           {#each smartKit.files.filter((f) => !smartKit.inLibrary(f.key)) as f (f.key)}
             {@render fileRow(f, false)}
           {:else}
-            <p class="empty">No files yet. Add the exact files you want suggestions from - the newest midterms file, not all four.</p>
+            <p class="empty">No files yet. Add only the files you want suggestions from.</p>
           {/each}
           <div class="dropzone">
             <button class="add" onclick={addFiles}>+ Add files…</button>
-            <span class="dim">or drop .docx / .cmir files anywhere on this panel</span>
+            <span class="dim">or drop .docx / .cmir files on this panel</span>
           </div>
           <input bind:this={fileInput} type="file" accept=".docx,.cmir" multiple hidden onchange={onBrowserFiles} />
 
@@ -888,7 +888,7 @@
     ondragover={onDragOver}
     ondragleave={() => (dropping = false)}
     ondrop={onDrop}
-    title="Smart blocks (beta) - drop .docx or .cmir files here to add them to the round kit"
+    title="Smart blocks (beta). Drop .docx or .cmir files to add them."
   >
     ✦ {list.length ? `${list.length} suggestion${list.length === 1 ? "" : "s"}` : "Smart blocks"}
   </button>

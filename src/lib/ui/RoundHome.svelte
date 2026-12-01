@@ -145,7 +145,7 @@
         <h2>Sheets</h2>
         <div class="add-menu">
           <span class="add-label">Add</span>
-          <select class="count-input" bind:value={addCount} title="How many to add at once">
+          <select class="count-input" bind:value={addCount} title="Number to add">
             {#each Array.from({ length: 12 }, (_, i) => i + 1) as n (n)}
               <option value={n}>{n}</option>
             {/each}
@@ -157,7 +157,7 @@
         </div>
       </div>
       {#if round.sheets.length === 0}
-        <p class="hint-line">No pages yet. Add one above, or import a speech doc below.</p>
+        <p class="hint-line">No pages yet. Add one above or import a speech doc.</p>
       {/if}
       <div class="sheet-list">
         {#each round.sheets as s, i (s.id)}

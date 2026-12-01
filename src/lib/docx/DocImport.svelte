@@ -203,17 +203,17 @@
       // lands in YOUR lane, never your partner's.
       if (fromRound !== null) {
         speechIdx = myLaneOf(fromRound);
-        guessNote = `guessed - matched sheets are filled up to ${speeches[fromRound - 1]?.abbr ?? "?"}`;
+        guessNote = `guessed from sheets filled through ${speeches[fromRound - 1]?.abbr ?? "?"}`;
       } else if (fromName !== null) {
         speechIdx = myLaneOf(fromName);
         guessNote = "guessed from the filename";
       } else {
         const negIdx = speeches.findIndex((s) => s.side === "neg");
         speechIdx = myLaneOf(Math.max(0, negIdx));
-        guessNote = "default - double-check the column";
+        guessNote = "default, check the column";
       }
       if (nodes.length === 0) {
-        status = `Read ${base.paragraphCount} paragraphs but found no Heading styles - is this a Verbatim-formatted doc?`;
+        status = `Read ${base.paragraphCount} paragraphs but found no headings. Is this a Verbatim doc?`;
         parsed = null;
       }
     } catch (err) {
@@ -236,7 +236,7 @@
   // A free sample doc ("Midterms DA") ships with the app so anyone can try an
   // import without hunting for a file - handy for the tour / first run.
   async function loadSample() {
-    status = "Loading the sample…";
+    status = "Loading sample…";
     try {
       const res = await fetch("/samples/midterms-da.docx");
       if (!res.ok) throw new Error("Couldn't load the sample file.");
@@ -373,11 +373,11 @@
       Import speech doc (.docx)
       <input type="file" accept=".docx" onchange={onFile} />
     </label>
-    {#if sample}<button class="chip sample-btn" onclick={loadSample} title="A free sample 1NC that ships with Nimbus - try an import without finding a file">Try the sample (Midterms DA)</button>{/if}
+    {#if sample}<button class="chip sample-btn" onclick={loadSample} title="Import a sample 1NC">Try the sample (Midterms DA)</button>{/if}
   {:else}
     <div class="preview">
       <div class="preview-head">
-        <strong>{fileName}</strong> - {parsed.headingCount} headings.
+        <strong>{fileName}</strong> · {parsed.headingCount} headings
         <span class="col-pick">
           Split at:
           <select bind:value={splitLevel}>
@@ -401,7 +401,7 @@
       <div class="mode-pick">
         <label><input type="radio" name="import-mode" value="pages_tags" bind:group={mode} /> Pages + tags</label>
         <label><input type="radio" name="import-mode" value="pages_only" bind:group={mode} /> Pages only (no tag text)</label>
-        <label><input type="radio" name="import-mode" value="bank_only" bind:group={mode} /> Bank arguments only - no pages</label>
+        <label><input type="radio" name="import-mode" value="bank_only" bind:group={mode} /> Bank arguments only (no pages)</label>
       </div>
       {#each sections as node, i (i)}
         <div class="node" class:dim={mode === "bank_only"}>

@@ -16,111 +16,110 @@
 
   const steps = $derived<Step[]>([
     {
-      title: "Welcome to Nimbus - let's flow a page",
-      body: "This is a blank practice round with one page, the Midterms DA. You'll fill it in yourself from a real card file that ships with Nimbus, then try the main tools. Nothing here gets saved. Esc bails any time.",
+      title: "Welcome to Nimbus",
+      body: "This practice round has one page, the Midterms DA. You'll fill it in from a sample file and try the main tools. Nothing is saved. Press Esc to exit.",
       anchor: null,
       check: null,
     },
     {
       title: "Type in a cell",
-      body: "Click any cell and type a few words. It's a grid like Excel - columns are speeches, rows are arguments.",
+      body: "Click a cell and type a few words. Columns are speeches and rows are arguments.",
       anchor: '[data-tour="grid"]',
       check: "type",
-      hint: "No setup, just go.",
     },
     {
-      title: "Open Doc Search - ⌘K",
-      body: "This is how you pull blocks out of your card files onto the flow. Click a cell where you want the block to land, then press the shortcut.",
+      title: "Open Doc Search",
+      body: "Doc Search adds blocks from your files to the flow. Click the cell where the block should go, then press the shortcut.",
       anchor: '[data-tour="grid"]',
       check: "docsearch",
       hint: `Shortcut: ${combosLabel(km.openDocSearch, mac)}`,
     },
     {
       title: "Open the Midterms DA file",
-      body: "Type \"midterms\" and open \"Midterms DA (sample)\". It's a free file that comes with Nimbus, so it's always there even before you add your own.",
+      body: "Type \"midterms\" and open \"Midterms DA (sample)\". This file comes with Nimbus.",
       anchor: '[data-tour-panel="docsearch"]',
       check: "dive",
-      hint: "Arrow keys + Enter work too.",
+      hint: "You can also use the arrow keys and Enter.",
     },
     {
       title: "Insert a block",
-      body: "Click any heading or card (or pick it and hit Enter). It lands in the cell you picked, and the cursor moves down so the next one stacks under it.",
+      body: "Click a heading or card, or select it and press Enter. It goes in the selected cell and the cursor moves down.",
       anchor: '[data-tour-panel="docsearch"]',
       check: "insert",
-      hint: "Grab a few. A block brings its cards along - click ▸ in the cell to expand them. Later, point Doc Search at your own card folders in Settings → Library.",
+      hint: "Click ▸ in a cell to show a block's cards. Add your own folders in Settings → Library.",
     },
     {
       title: "Card or analytic",
-      body: "Close Doc Search with its ✕, click a cell, and mark it a Card. The ink recolors so you can read the flow at a glance. Analytic works the same way.",
+      body: "Close Doc Search, click a cell, and mark it as a Card. Analytic works the same way.",
       anchor: '[data-tour="evidence"]',
       check: "evidence",
-      hint: `Aff columns are blue, neg red. Card: ${combosLabel(km.markCard, mac)}`,
+      hint: `Card: ${combosLabel(km.markCard, mac)}`,
     },
     {
-      title: "Mark it Dropped",
-      body: "Click a cell, then hit Dropped so you remember the other side never answered it.",
+      title: "Mark as dropped",
+      body: "Click a cell, then click Dropped to mark an argument the other team didn't answer.",
       anchor: '[data-tour="drop"]',
       check: "drop",
       hint: `Shortcut: ${combosLabel(km.markDropped, mac)}`,
     },
     {
       title: "Smart blocks",
-      body: "Open the Smart blocks tray. Midterms DA is already in its kit, so it suggests blocks that answer the page - click one to drop it in.",
+      body: "Open Smart blocks. It suggests blocks from the Midterms DA file that answer this page. Click one to insert it.",
       anchor: '[data-tour="smart"]',
       check: "smart",
-      hint: "Beta. It never types for you - every insert is a click.",
+      hint: "Beta",
     },
     {
       title: "Add a page",
-      body: "Every position is its own tab. Click the + to add one.",
+      body: "Each position has its own tab. Click + to add one.",
       anchor: '[data-tour="tabs"]',
       check: "addpage",
       hint: "Right-click a tab to rename or delete it.",
     },
     {
       title: "The speech doc",
-      body: "Open the speech doc - a full CardMirror-style doc right beside your flow.",
+      body: "Open the speech doc next to your flow.",
       anchor: '[data-tour="doc"]',
       check: "doc",
       hint: `Shortcut: ${combosLabel(km.toggleDoc, mac)}`,
     },
     {
       title: "Send a cell to the doc",
-      body: "Click one of the Midterms cards you inserted, then hit Send Cell - the full card lands in the speech doc at your cursor, formatting and all.",
+      body: "Click a card you inserted, then click Send Cell. The full card is added to the speech doc at your cursor.",
       anchor: '[data-tour="send"]',
       check: "send",
-      hint: `Send a whole row at once with ${combosLabel(km.sendRowToDoc, mac)}.`,
+      hint: `Send a row: ${combosLabel(km.sendRowToDoc, mac)}`,
     },
     {
-      title: "See many at once",
-      body: "Click Stack to lay your flows out side by side - the paper-on-your-desk view.",
+      title: "View several pages",
+      body: "Click Stack to show several pages at once.",
       anchor: '[data-tour="spread"]',
       check: "spread",
       hint: `Shortcut: ${combosLabel(km.toggleSpread, mac)}`,
     },
     {
       title: "Flow with a partner",
-      body: "Open Partner flow to share a round live - you both flow into the same sheets in real time, each in your own color.",
+      body: "Open Partner flow to share a round live with a partner.",
       anchor: '[data-tour="partner"]',
       check: "partner",
-      hint: "One of you starts a session and sends the code; the other joins.",
+      hint: "One of you starts a session and shares the code. The other joins with it.",
     },
     {
-      title: "Stuck? Just ask",
-      body: 'Open "How do I…" and ask in plain words - "drop", "send to doc", "partner". It answers and opens the thing for you.',
+      title: "Get help",
+      body: 'Open "How do I…" and search for a task, like "send to doc" or "partner".',
       anchor: '[data-tour="help"]',
       check: "help",
     },
     {
-      title: "Make it yours",
-      body: "Open Settings - themes, custom keybinds, and macros for one-key argument blocks all live here.",
+      title: "Settings",
+      body: "Open Settings to change themes, keybinds and macros.",
       anchor: '[data-tour="settings"]',
       check: "settings",
       hint: `Shortcut: ${combosLabel(km.openSettings, mac)}`,
     },
     {
-      title: "That's the basics - go flow",
-      body: "Hit Done and you're back home, ready to start a real round. The practice round goes away. Replay this any time from Settings → Help.",
+      title: "You're done",
+      body: "Click Done to return home. The practice round will be removed. You can replay the tour from Settings → Help.",
       anchor: null,
       check: null,
     },
@@ -278,9 +277,9 @@
     <div class="status">
       {#if step.check}
         {#if done}
-          <span class="ok-txt">✓ nice - moving on…</span>
+          <span class="ok-txt">✓ Done</span>
         {:else}
-          <span class="wait"><span class="dot"></span> try it - I'll move on when you do</span>
+          <span class="wait"><span class="dot"></span> Waiting for you to try it</span>
         {/if}
       {/if}
     </div>
@@ -292,7 +291,7 @@
       {#if !step.check || done || last}
         <button class="primary" onclick={next}>{last ? "Done" : "Next"}</button>
       {:else}
-        <button class="ghost" onclick={next} title="Skip just this step">Skip step</button>
+        <button class="ghost" onclick={next} title="Skip this step">Skip step</button>
       {/if}
     </div>
   </div>

@@ -54,7 +54,7 @@
     {#if rows.length === 0}
       <div class="ab-empty">
         {store.bank.length === 0
-          ? "No arguments banked yet - import a doc (they bank automatically) or add one below."
+          ? "No arguments yet. Import a doc or add one below."
           : "No matches for that filter."}
       </div>
     {/if}
@@ -79,9 +79,9 @@
   </div>
 
   <div class="ab-add">
-    <input class="ab-author" placeholder="author (optional)" bind:value={newAuthor}
+    <input class="ab-author" placeholder="Author (optional)" bind:value={newAuthor}
       onkeydown={(e) => e.key === "Enter" && addNew()} />
-    <input class="ab-tag" placeholder="new argument / tag…" bind:value={newTag}
+    <input class="ab-tag" placeholder="New argument or tag…" bind:value={newTag}
       onkeydown={(e) => e.key === "Enter" && addNew()} />
     <button class="ab-btn add" disabled={!newTag.trim()} onclick={addNew}>+ Add</button>
   </div>

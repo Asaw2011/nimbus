@@ -53,18 +53,18 @@
 
 {#if stars.length}
   <div class="starred" class:bottom role="region" aria-label="Starred on other pages">
-    <button class="toggle" onclick={() => (open = !open)} title={open ? "Hide starred arguments" : "Show starred arguments"}>
+    <button class="toggle" onclick={() => (open = !open)} title={open ? "Hide" : "Show"}>
       {#if nStar}<span class="star">★</span> {nStar} starred{/if}{#if nStar && nImpact} · {/if}{#if nImpact}<span class="imp">!</span> {nImpact} {nImpact === 1 ? "impact" : "impacts"}{/if} on other pages <span class="caret">{open ? "▾" : "▸"}</span>
     </button>
     {#if open}
       <div class="chips">
         {#each stars as st (st.key)}
           <span class="chip">
-            <button class="go" class:impact={st.kind === "impact"} onclick={() => onjump(st.sheetId, st.row, st.col)} title="Go to it: {st.page}{st.speech ? ` · ${st.speech}` : ''}">
+            <button class="go" class:impact={st.kind === "impact"} onclick={() => onjump(st.sheetId, st.row, st.col)} title="Go to {st.page}{st.speech ? ` · ${st.speech}` : ''}">
               {#if st.kind === "impact"}<span class="imp">!</span>{/if}<b>{st.page}</b>{#if st.speech}<span class="sp">{st.speech}</span>{/if}
               <span class="txt">{st.text.trim() || "(empty cell)"}</span>
             </button>
-            <button class="x" onclick={() => unstar(st)} title={st.kind === "impact" ? "Clear the impact mark" : "Unstar"}>×</button>
+            <button class="x" onclick={() => unstar(st)} title={st.kind === "impact" ? "Remove" : "Remove"}>×</button>
           </span>
         {/each}
       </div>

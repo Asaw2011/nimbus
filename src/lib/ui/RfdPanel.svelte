@@ -143,13 +143,13 @@
           <button
             class="vote-btn aff"
             class:on={round.rfd?.winner === "aff"}
-            title="The panel awarded the round to AFF"
+            title="Aff won"
             onclick={() => setRfdWinner(round.rfd?.winner === "aff" ? "" : "aff")}
           >AFF</button>
           <button
             class="vote-btn neg"
             class:on={round.rfd?.winner === "neg"}
-            title="The panel awarded the round to NEG"
+            title="Neg won"
             onclick={() => setRfdWinner(round.rfd?.winner === "neg" ? "" : "neg")}
           >NEG</button>
         </div>
@@ -169,13 +169,13 @@
             <button
               class="vote-btn aff"
               class:on={b.winner === "aff"}
-              title="This judge voted AFF"
+              title="Voted aff"
               onclick={() => setBallot(b.id, "winner", b.winner === "aff" ? "" : "aff", false)}
             >AFF</button>
             <button
               class="vote-btn neg"
               class:on={b.winner === "neg"}
-              title="This judge voted NEG"
+              title="Voted neg"
               onclick={() => setBallot(b.id, "winner", b.winner === "neg" ? "" : "neg", false)}
             >NEG</button>
           </div>
@@ -187,7 +187,7 @@
         <textarea
           class="ballot-notes"
           value={ballotNotes(b)}
-          placeholder="Everything they said - RFD, feedback, speaker points…"
+          placeholder="RFD, feedback, speaker points…"
           use:autoGrow
           oninput={(e) => setBallot(b.id, "notes", e.currentTarget.value)}
         ></textarea>

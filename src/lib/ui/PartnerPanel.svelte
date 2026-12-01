@@ -51,13 +51,12 @@
         <div class="pp-err">{session.error}</div>
       {/if}
       <p class="pp-lead">
-        You both stay on your own copy of the flow - nothing is stored on a
-        server, and each of you keeps saving to your own file.
+        Each of you keeps your own copy and file. Nothing is stored on a server.
       </p>
       {#if !hasLanes && hostMode === "shared"}
         <div class="pp-warn">
-          This flow has no partner lanes, so you'll both be typing in the same
-          columns. For split lanes, pick a side when you create the flow.
+          This flow has no split columns, so you'll both type in the same ones.
+          To split them, pick a side when you create the flow.
         </div>
       {/if}
 
@@ -69,13 +68,13 @@
         {@const r = session.resumable}
         <div class="pp-resume">
           <div>
-            <strong>Pick up where you left off</strong>
+            <strong>Resume session</strong>
             <div class="pp-sub">
               This flow was shared in room <strong>{r.code}</strong>
-              {r.role === "host" ? "- you were hosting" : "- you joined it"}.
+              {r.role === "host" ? "(you hosted)" : "(you joined)"}.
               {r.role === "host"
-                ? "Reopening it puts you back on the same code, so your partner reconnects on their own."
-                : "You'll need your partner to approve you again."}
+                ? "Your partner will reconnect automatically."
+                : "Your partner will need to accept you again."}
             </div>
           </div>
           <button class="pp-primary" onclick={() => session.resume()}>
@@ -92,23 +91,22 @@
               <input type="radio" value="shared" bind:group={hostMode} />
               <span>
                 <strong>One flow, together</strong>
-                <em>You both flow the same page - in a column each, if this flow has split columns.</em>
+                <em>You both edit the same flow, in separate columns if it has them.</em>
               </span>
             </label>
             <label class="pp-mode" class:sel={hostMode === "separate"}>
               <input type="radio" value="separate" bind:group={hostMode} />
               <span>
                 <strong>A flow each</strong>
-                <em>You keep yours, they keep theirs, and you can both see and edit
-                  either - so you can drop a block onto their page.</em>
+                <em>You each have your own flow and can view and edit both.</em>
               </span>
             </label>
           </div>
-          <button class="pp-primary" onclick={() => session.host(hostMode)}>Start &amp; get a code</button>
+          <button class="pp-primary" onclick={() => session.host(hostMode)}>Start session</button>
         </div>
         <div class="pp-card">
           <div class="pp-card-t">Join your partner</div>
-          <p>Type the code they read you. Their flow replaces what's on your screen.</p>
+          <p>Enter your partner's code. Their flow will replace the one on your screen.</p>
           <div class="pp-joinrow">
             <input
               class="pp-code-in"
@@ -127,12 +125,12 @@
         <div class="pp-code">{session.code}</div>
         <button class="pp-copy" onclick={copyCode}>{copied ? "Copied" : "Copy"}</button>
       </div>
-      <p class="pp-lead">Read this to your partner. Waiting for them to join…</p>
+      <p class="pp-lead">Give this code to your partner. Waiting for them to join…</p>
       {#if session.pending}
         <div class="pp-req">
           <div><strong>{session.pending.email}</strong> wants to join.</div>
           <div class="pp-reqbtns">
-            <button class="pp-primary" onclick={() => session.accept()}>Let them in</button>
+            <button class="pp-primary" onclick={() => session.accept()}>Accept</button>
             <button class="pp-btn" onclick={() => session.decline()}>Decline</button>
           </div>
         </div>
@@ -141,8 +139,8 @@
 
     {:else if session.status === "joining"}
       <p class="pp-lead">
-        Asked to join <strong>{session.code}</strong>. Waiting for your partner
-        to let you in…
+        Requested to join <strong>{session.code}</strong>. Waiting for your
+        partner to accept…
       </p>
       <button class="pp-btn wide" onclick={() => session.leave()}>Cancel</button>
 
@@ -150,37 +148,35 @@
       <div class="pp-live">
         <span class="pp-dot" class:on={session.peerOnline && !session.peerAsleep}></span>
         <div>
-          <div><strong>{session.peerEmail}</strong> - {session.peerAsleep
-              ? "not connected right now · their Nimbus is asleep in the background. Nothing is lost - it all reaches them when they open it."
+          <div><strong>{session.peerEmail}</strong> · {session.peerAsleep
+              ? "offline (Nimbus is in the background). Your edits will sync when they return."
               : session.peerOnline
               ? session.peerAway
                 ? session.peerHidden
-                  ? "connected · their Nimbus is minimized"
-                  : "connected · quiet (may be minimized)"
+                  ? "connected (minimized)"
+                  : "connected (idle)"
                 : "connected"
               : session.status === "connected"
-                ? "not connected right now"
+                ? "offline"
                 : "reconnecting…"}</div>
           <div class="pp-sub">
             Room {session.code} · {session.mode === "separate" ? "a flow each" : "one shared flow"}
-            {#if laneName}· your column is <strong>{laneName}</strong>{/if}
+            {#if laneName}· your column: <strong>{laneName}</strong>{/if}
             {#if session.queued > 0}· {session.queued} edits waiting to send{/if}
           </div>
         </div>
       </div>
       {#if session.desynced}
         <div class="pp-err">
-          You were offline long enough that some edits couldn't be queued. The
-          two flows may no longer match - end this session and start a fresh one
-          to be sure. Nothing has been lost on either side.
+          Some edits couldn't be synced while you were offline, so the flows may
+          not match. End this session and start a new one.
         </div>
       {/if}
       <div class="pp-warn">
-        Undo history clears whenever your partner's changes arrive - otherwise
-        undoing would wipe their work.
+        Undo history clears when your partner's changes arrive.
       </div>
       <button class="pp-btn wide" onclick={() => session.leave()}>End session</button>
-      <p class="pp-fine">Ending keeps the flow on both sides exactly as it is.</p>
+      <p class="pp-fine">Both flows are kept as they are.</p>
     {/if}
   </div>
 </div>

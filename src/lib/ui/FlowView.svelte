@@ -632,7 +632,7 @@
     e.stopPropagation();
     docDragOver = false;
     if (!/\.docx$/i.test(file.name)) {
-      docStatus = "Only .docx files can be dropped here";
+      docStatus = "Only .docx files";
       setTimeout(() => (docStatus = ""), 2500);
       return;
     }
@@ -994,16 +994,16 @@
    *  carries on. Never overwrites - filled cells are skipped. */
   function linesToFlow(lines: { text: string; kind: "card" | "analytic" | null }[]) {
     if (!lines.length) {
-      flashSend("Click a tag in the doc first, then press it again");
+      flashSend("Click a tag in the doc first");
       return;
     }
     const n = store.linesToFlow(lines);
     if (n < 0) {
-      flashSend("Click the flow cell it should go in first - then Alt+Z in the doc");
+      flashSend("Select a flow cell first");
       return;
     }
     const sp = round?.template.speeches[store.cursor?.col ?? -1]?.abbr;
-    flashSend(`${n === 1 ? "1 line" : `${n} lines`} → flow${sp ? ` (${sp})` : ""}`);
+    flashSend(`Sent ${n === 1 ? "1 line" : `${n} lines`} to the flow${sp ? ` (${sp})` : ""}`);
   }
 
   /** Alt+] / Alt+[ (and Shift for groups): move "Now answering" on the column
@@ -1016,7 +1016,7 @@
     const col = store.cursor && cols.includes(store.cursor.col) ? store.cursor.col : cols[0];
     if (col === undefined) {
       const sideless = round.template.speeches.some((_, c) => answerNumbers.needsSide(round, c, sheet));
-      flashSend(sideless ? "Answer numbers: click # mine on the column you speak in first" : "Answer numbers work on your first answering speech - the 2AC (case pages), the 2NC/1NR, LD's 1AR and NR, PF's rebuttals");
+      flashSend(sideless ? "Click # mine on your speech's column first" : "Answer numbers only apply to the 2AC (case pages) and the block");
       return true;
     }
     const prefix = answerNumbers.prefix(round, col, sheet) ?? "";
@@ -1038,7 +1038,7 @@
         if (how === "group") answerNumbers.groupWithNext(sheet.id, cur.row, col);
         else answerNumbers.ungroup(sheet.id, cur.row, col);
         const s = parseNo(sheet.rows[cur.row]?.cells[col]?.answerNo);
-        if (s) flashSend(`This answer: ${spanHeading(prefix, s)}`);
+        if (s) flashSend(spanHeading(prefix, s));
         return true;
       }
     }
@@ -1064,7 +1064,7 @@
       pages++;
     }
     if (!pages) {
-      flashSend("Nothing in that column on those pages yet");
+      flashSend("Nothing to send");
       return;
     }
     void sendOpsToDoc(ops, col, "append").then(() => {
@@ -1146,26 +1146,26 @@
       const { html, resp } = await sendOpsToCardMirror(ops, doc?.target ?? null, ed);
       const where = doc?.title ?? ed.label;
       if (!html) flashSend("Nothing to send");
-      else if (!ed.running) flashSend(`${ed.label} isn't running - card copied, ⌘V to paste`);
+      else if (!ed.running) flashSend(`${ed.label} isn't open. Card copied instead`);
       // the doc list itself is waiting on the user's OK (first time this app asks), so there's no doc to name yet
       else if (ed.needsConsent && !doc)
-        flashSend(ed.id === "falcon" ? "Click Allow in Falcon, then send again - card copied, ⌘V to paste" : "Approve Nimbus in CardMirror → Settings → Plugins - card copied, ⌘V to paste");
-      else if (!doc) flashSend(`No ${ed.label} doc open - card copied, ⌘V to paste`);
+        flashSend(ed.id === "falcon" ? "Allow Nimbus in Falcon, then send again. Card copied" : "Allow Nimbus in CardMirror (Settings → Plugins). Card copied");
+      else if (!doc) flashSend(`No ${ed.label} doc open. Card copied instead`);
       // Falcon holds the card while it asks, and drops it in once you click Allow
-      else if (resp?.pending === "consent" && ed.id === "falcon") flashSend("Click Allow in Falcon and the card lands");
+      else if (resp?.pending === "consent" && ed.id === "falcon") flashSend("Allow Nimbus in Falcon to finish sending");
       else if (resp?.pending === "consent")
-        flashSend("Approve Nimbus in CardMirror → Settings → Plugins - card copied, ⌘V to paste");
+        flashSend("Allow Nimbus in CardMirror (Settings → Plugins). Card copied");
       // The doc was open when we listed it and gone by the time we pushed. The
       // insert is refused outright rather than redirected into another document,
       // so nothing landed anywhere and the clipboard is the whole recovery.
       else if (resp?.error === "target-not-found")
-        flashSend(`${where} closed mid-send - card copied, ⌘V to paste`);
+        flashSend(`${where} closed. Card copied instead`);
       else if (resp?.error === "doc-readonly")
-        flashSend(`${where} is in read mode - card copied, ⌘V to paste`);
+        flashSend(`${where} is in read mode. Card copied instead`);
       else if (resp?.error === "not-allowed")
-        flashSend(`${ed.label} has Nimbus blocked - card copied, ⌘V to paste`);
+        flashSend(`${ed.label} blocked Nimbus. Card copied instead`);
       else if (resp && resp.ok === false)
-        flashSend(`${ed.label} refused the card (${resp.error ?? "unknown"}) - copied, ⌘V to paste`);
+        flashSend(`${ed.label} error (${resp.error ?? "unknown"}). Card copied instead`);
       else flashSend(`Sent to ${where}`);
       return;
     }
@@ -1685,7 +1685,7 @@
   <div class="tabs" data-tour="tabs" class:bottom={settings.tabsPosition === "bottom"} role="tablist">
     <!-- Not a tab: toggles the manage panel on the left of the flow. -->
     <button class="tab home-tab" class:active={manageOpen} onclick={() => (manageOpen = !manageOpen)}
-      title="Manage this flow - pages, RFD, import, save">
+      title="Manage flow">
       ☰ Manage
     </button>
     {#each tabEntries as { s, idx: i, group }, n (s.id)}
@@ -1734,7 +1734,7 @@
         {:else}
           <span class="tab-num">{n + 1}</span>
           {s.title || "(untitled)"}
-          {#if group}<span class="tab-cx-count" title="{cxSheets.length} cross-ex pages - switch speech in the bar at the top of the page">{cxSheets.length}</span>{/if}
+          {#if group}<span class="tab-cx-count" title="{cxSheets.length} cross-ex pages">{cxSheets.length}</span>{/if}
         {/if}
       </div>
     {/each}
@@ -1763,7 +1763,7 @@
            input sits over it (WebKit has no field-sizing). -->
       <!-- A new flow opens with this empty and focused - cursor blinking, box
            pulsing - until it has a name. -->
-      <label class="name-box" class:waiting={nameDraft === ""} title="Name this flow - click, type, Enter">
+      <label class="name-box" class:waiting={nameDraft === ""} title="Rename flow">
         <Icon name="pencil" size="13" />
         <span class="name-fit">
         <span class="name-sizer" aria-hidden="true">{(nameDraft ?? round.name) || "Name this flow…"}</span>
@@ -1789,7 +1789,7 @@
            yours (a "a flow each" session). Shown even in the compact top bar -
            knowing WHOSE page you are typing on matters more than the space. -->
       {#if store.mirrors.length}
-        <div class="docsw" title="Which flow you're looking at. Both are editable.">
+        <div class="docsw" title="Switch flow">
           {#each store.docs as d (d.id)}
             <button
               class="seg"
@@ -1804,11 +1804,11 @@
       <button
         class="icon-btn"
         onclick={() => { settings.compactTopBar = !settings.compactTopBar; settings.save(); }}
-        title={settings.compactTopBar ? "Show the full top bar" : "Compact top bar (hide the words)"}
+        title={settings.compactTopBar ? "Full top bar" : "Compact top bar"}
       ><Icon name={settings.compactTopBar ? "maximize" : "minimize"} /></button>
       <button class="icon-btn" data-tour="doc" class:active={docOpen} onclick={toggleDocPane} title="Speech doc ({combosLabel(km.toggleDoc, mac)})"><Icon name="doc" /><span class="btn-lbl">Speech doc</span></button>
-      <button class="icon-btn" class:active={showQuickCards} onclick={() => (showQuickCards = !showQuickCards)} title="Quick cards - drag onto the flow"><Icon name="layers" /><span class="btn-lbl">Quick cards</span></button>
-      <div class="send-to" title="Where ` / Send to Doc puts cards. CardMirror needs CardMirror Desktop 1.5.0 or newer running (no plugin); Falcon just needs to be open. The built-in doc always works offline.">
+      <button class="icon-btn" class:active={showQuickCards} onclick={() => (showQuickCards = !showQuickCards)} title="Quick cards"><Icon name="layers" /><span class="btn-lbl">Quick cards</span></button>
+      <div class="send-to" title="Where sent cards go">
         <span class="send-to-label">Send to</span>
         <button
           class="seg"
@@ -1831,7 +1831,7 @@
                designated). Refreshed on open so it reflects docs you just made. -->
           <select
             class="cm-doc"
-            title="Which {sendEditor.label} doc sends land in"
+            title="{sendEditor.label} doc to send to"
             onpointerdown={() => void sendEditor?.prepare()}
             onchange={(e) => { const v = e.currentTarget.value; if (sendEditor) sendEditor.pinnedTarget = v === "auto" ? null : v; }}
           >
@@ -1846,9 +1846,9 @@
           </select>
         {/if}
       </div>
-      <button class="icon-btn" class:active={showRfd} onclick={() => (showRfd ? (showRfd = false) : openRfd())} title="RFD - take down the decision and feedback beside the flow"><Icon name="pencil" /><span class="btn-lbl">RFD</span></button>
-      <button class="icon-btn" class:active={showTimer || timerPop.open} onclick={() => { if (timerPop.open) void timerPop.focus(); else showTimer = !showTimer; }} title="Timer - stopwatch + countdown presets ({combosLabel(km.toggleTimer, mac)})"><Icon name="clock" /><span class="btn-lbl">Timer</span></button>
-      <button class="icon-btn" class:active={showBank} onclick={() => (showBank = !showBank)} title="Argument bank - edit what {combosLabel(km.authorLookup, mac)} offers"><Icon name="archive" /><span class="btn-lbl">Arguments</span></button>
+      <button class="icon-btn" class:active={showRfd} onclick={() => (showRfd ? (showRfd = false) : openRfd())} title="RFD"><Icon name="pencil" /><span class="btn-lbl">RFD</span></button>
+      <button class="icon-btn" class:active={showTimer || timerPop.open} onclick={() => { if (timerPop.open) void timerPop.focus(); else showTimer = !showTimer; }} title="Timer ({combosLabel(km.toggleTimer, mac)})"><Icon name="clock" /><span class="btn-lbl">Timer</span></button>
+      <button class="icon-btn" class:active={showBank} onclick={() => (showBank = !showBank)} title="Argument bank"><Icon name="archive" /><span class="btn-lbl">Arguments</span></button>
       <!-- ⚠ THREE states, not two. This used to be `connected ? live : idle`,
            so a session that had dropped looked EXACTLY like no session at all -
            same icon, same label, same colour. Mid-round that is the one thing
@@ -1871,17 +1871,17 @@
         onclick={() => (showPartner = !showPartner)}
         title={session.active
           ? partnerState === "ok"
-            ? `Partner session ${session.code} - connected, edits are reaching ${session.peerEmail}`
+            ? `Partner ${session.code}: connected to ${session.peerEmail}`
             : partnerState === "lag"
-              ? `Partner session ${session.code} - connected but lagging. Edits are getting through slowly; open this panel for detail.`
+              ? `Partner ${session.code}: connected, slow`
               : partnerState === "away"
-                ? `Partner session ${session.code} - your partner's Nimbus is ${session.peerHidden ? "minimized" : "quiet (it may be minimized)"}. You're still connected: everything you flow reaches them, and their edits arrive when they're back.`
+                ? `Partner ${session.code}: connected, partner ${session.peerHidden ? "minimized" : "idle"}`
                 : partnerState === "asleep"
-                  ? `Partner session ${session.code} - your partner's Nimbus is in the background and isn't connected right now. Nothing is lost: everything you flow reaches them the moment they open Nimbus again.`
-                : `Partner session ${session.code} - NOT connected right now. Anything you flow will be sent when the connection comes back; open this panel for detail.`
+                  ? `Partner ${session.code}: partner asleep, syncs when they're back`
+                : `Partner ${session.code}: not connected, will sync on reconnect`
           : isPartnerFlow
-            ? "Not connected to your partner - click to start or join a session"
-            : "Flow with a partner - share this flow live"}
+            ? "Not connected (click to start or join)"
+            : "Partner flow"}
       ><Icon name={partnerState === "ok" || partnerState === "away" || partnerState === "asleep" ? "users" : partnerState === "lag" ? "alert" : "user"} /><span class="btn-lbl"
         >{partnerState === "ok"
           ? "Partner · live"
@@ -1905,9 +1905,9 @@
                     ? "Partner · offline"
                     : "Partner · reconnecting"}</span
       ></button>
-      <button class="icon-btn" onclick={() => (showManual = true)} title="Manual - how everything works"><Icon name="book" /><span class="btn-lbl">Manual</span></button>
+      <button class="icon-btn" onclick={() => (showManual = true)} title="Manual"><Icon name="book" /><span class="btn-lbl">Manual</span></button>
       <button class="icon-btn" data-tour="settings" onclick={() => (showSettings = true)} title="Settings ({combosLabel(km.openSettings, mac)})"><Icon name="settings" /><span class="btn-lbl">Settings</span></button>
-      <button class="icon-btn" data-tour="help" class:active={showHelp} onclick={() => (showHelp = !showHelp)} title="How do I…? - search what you want to do, in plain words; the full shortcut list is in here too ({combosLabel(km.toggleHelp, mac)})">?<span class="btn-lbl">How do I…</span></button>
+      <button class="icon-btn" data-tour="help" class:active={showHelp} onclick={() => (showHelp = !showHelp)} title="Help and shortcuts ({combosLabel(km.toggleHelp, mac)})">?<span class="btn-lbl">How do I…</span></button>
     </div>
 
     {#if settings.tabsPosition === "top"}{@render tabs()}{/if}
@@ -2023,21 +2023,21 @@
                   <button
                     class="doc-tab-star"
                     class:on={isSpeech}
-                    title={isSpeech ? "This is your speech doc - ` / ~ from any other doc sends cards here" : "Make this the speech doc (the ` / ~ send target)"}
+                    title={isSpeech ? "Speech doc" : "Set as speech doc"}
                     onclick={() => makeSpeechDoc(d.id)}
                   >{isSpeech ? "★" : "☆"}</button>
-                  <button class="doc-tab-name" onclick={() => docTabClick(d.id)} ondblclick={() => (renamingDocId = d.id)} title={out ? "In its own window - click to focus it" : "Double-click to rename"}>{d.name}</button>
+                  <button class="doc-tab-name" onclick={() => docTabClick(d.id)} ondblclick={() => (renamingDocId = d.id)} title={out ? "Open in its own window" : "Double-click to rename"}>{d.name}</button>
                   {#if out}
-                    <button class="doc-tab-icon" title="Dock back into Nimbus (make it the main doc)" onclick={() => dockDoc(d.id)}>⤓</button>
+                    <button class="doc-tab-icon" title="Dock back" onclick={() => dockDoc(d.id)}>⤓</button>
                   {:else}
-                    <button class="doc-tab-icon" title="Pop out into its own window" onclick={() => popOutDoc(d.id)}>⇱</button>
+                    <button class="doc-tab-icon" title="Pop out" onclick={() => popOutDoc(d.id)}>⇱</button>
                   {/if}
                   <button class="doc-tab-x" title="Close doc" onclick={() => closeDoc(d.id)}>×</button>
                 {/if}
               </div>
             {/each}
             <button class="doc-tab-add" onclick={newDoc} title="New doc">＋</button>
-            <button class="doc-tab-open" onclick={openDocx} title="Open a .docx into a new doc"><Icon name="folder-open" /> Open</button>
+            <button class="doc-tab-open" onclick={openDocx} title="Open .docx"><Icon name="folder-open" /> Open</button>
             {#if docStatus}<span class="doc-tab-status">{docStatus}</span>{/if}
           </div>
           <div class="doc-editor-wrap">
