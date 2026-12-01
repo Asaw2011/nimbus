@@ -19,6 +19,7 @@
   --dropped-bg: #2a1b1b;
   --mark-dropped: #e05c5c;
   --mark-star: #e0b64c;
+  --mark-impact: #ff8a3d;
   --kbd-bg: #232327;
   --kbd-border: #34343a;
   color-scheme: dark;
@@ -40,6 +41,7 @@
   --dropped-bg: #fdeaea;
   --mark-dropped: #d63d3d;
   --mark-star: #b8860b;
+  --mark-impact: #d35400;
   --kbd-bg: #eef0f3;
   --kbd-border: #e3e5e9;
   color-scheme: light;
@@ -69,6 +71,7 @@
   --dropped-bg: #2a1b1b;
   --mark-dropped: #e05c5c;
   --mark-star: #e0b64c;
+  --mark-impact: #ff8a3d;
   --kbd-bg: #232327;
   --kbd-border: #34343a;
   color-scheme: dark;
@@ -99,6 +102,7 @@
   --dropped-bg: #3a2626;
   --mark-dropped: #e86b6b;
   --mark-star: #e6c05c;
+  --mark-impact: #ff8a3d;
   --kbd-bg: #3c434e;
   --kbd-border: #565e6a;
   color-scheme: dark;
@@ -120,6 +124,7 @@
   --dropped-bg: #fdeaea;
   --mark-dropped: #d63d3d;
   --mark-star: #b8860b;
+  --mark-impact: #d35400;
   --kbd-bg: #eef1f4;
   --kbd-border: #dde1e6;
   color-scheme: light;
@@ -142,6 +147,7 @@
   --dropped-bg: #fbe9e7;
   --mark-dropped: #c8442a;
   --mark-star: #b8860b;
+  --mark-impact: #d35400;
   --kbd-bg: #eceae4;
   --kbd-border: #c9c7c0;
   color-scheme: light;
@@ -163,6 +169,7 @@
   --dropped-bg: #f7e7e0;
   --mark-dropped: #c8442a;
   --mark-star: #a9791a;
+  --mark-impact: #d35400;
   --kbd-bg: #efe7d6;
   --kbd-border: #e3d9c6;
   color-scheme: light;
@@ -184,6 +191,7 @@
   --dropped-bg: #f8e5e0;
   --mark-dropped: #d1442c;
   --mark-star: #b3801c;
+  --mark-impact: #d35400;
   --kbd-bg: #e1ecf8;
   --kbd-border: #cfdff0;
   color-scheme: light;
@@ -205,6 +213,7 @@
   --dropped-bg: #f8e9e8;
   --mark-dropped: #cf3f38;
   --mark-star: #ab7d1a;
+  --mark-impact: #d35400;
   --kbd-bg: #eaecee;
   --kbd-border: #d9dce0;
   color-scheme: light;

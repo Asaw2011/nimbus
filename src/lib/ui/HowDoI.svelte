@@ -130,6 +130,7 @@
         <tr><td><kbd>{combosLabel(km.replyToArg, mac)}</kbd></td><td>Answer argument → your reply, linked for “AT:”</td></tr>
         <tr><td><kbd>{combosLabel(km.markDropped, mac)}</kbd></td><td>Mark dropped</td></tr>
         <tr><td><kbd>{combosLabel(km.markStarred, mac)}</kbd></td><td>Star (must answer)</td></tr>
+        <tr><td><kbd>{combosLabel(km.markImpact, mac)}</kbd></td><td>Impact ! (they keep extending it)</td></tr>
         <tr><td><kbd>{combosLabel(km.markAnalytic, mac)}</kbd></td><td>Mark analytic (ink color)</td></tr>
         <tr><td><kbd>{combosLabel(km.markCard, mac)}</kbd></td><td>Mark card (ink color)</td></tr>
         <tr><td><kbd>{combosLabel(km.sendCellsToDoc, mac)}</kbd></td><td>Send cell(s) to the speech doc</td></tr>

@@ -50,7 +50,7 @@
     settings.save();
   }
 
-  function mark(kind: "dropped" | "starred") {
+  function mark(kind: "dropped" | "starred" | "impact") {
     store.applyToTargets((c) => {
       const m = (c.marks ??= {});
       m[kind] = !m[kind];
@@ -86,6 +86,82 @@
     if (cur) store.replyToCell(cur.row, cur.col);
   }
 
+  // ---- fit: MEASURED, never a fixed breakpoint ------------------------------
+  // The bar used to step down at fixed container widths (1160 / 1020 / 900 ...
+  // px). Those numbers were measured for one exact button set, so every button
+  // added since (Impact !, a send button that comes and goes) silently broke
+  // them - the bar wrapped at widths that "should" have fit. Now it tries each
+  // size step in turn, biggest first, and keeps the first one where everything
+  // sits on ONE row. Same steps, same CSS; only the trigger changed. Works on
+  // any screen and any pane width, and adapts by itself to whatever is on it.
+  const STEPS = 6;
+  let wrapEl = $state<HTMLDivElement | undefined>();
+  let lv = $state(0);
+
+  /** Did any item land on a second row? On one row (align-items: center)
+   *  every item overlaps the centre line, so no item starts below another's
+   *  bottom. Zero-height items (the spacer) say nothing and are skipped. */
+  function wrapped(bar: HTMLElement): boolean {
+    let minBottom = Infinity;
+    let maxTop = -Infinity;
+    for (const k of bar.children) {
+      const el = k as HTMLElement;
+      if (!el.offsetHeight) continue;
+      minBottom = Math.min(minBottom, el.offsetTop + el.offsetHeight);
+      maxTop = Math.max(maxTop, el.offsetTop);
+    }
+    return maxTop >= minBottom;
+  }
+
+  function setSteps(wrap: HTMLElement, n: number) {
+    for (let i = 1; i <= STEPS; i++) wrap.classList.toggle(`s${i}`, i <= n);
+  }
+
+  /** Synchronous: the steps are applied straight to the DOM and measured in
+   *  one go, so nothing paints in between and there is no flicker. Svelte's
+   *  class: directives then agree with what was set. */
+  function fit() {
+    const wrap = wrapEl;
+    const bar = wrap?.firstElementChild as HTMLElement | null | undefined;
+    if (!wrap || !bar || !wrap.offsetWidth) return;
+    let n = 0;
+    for (; n < STEPS; n++) {
+      setSteps(wrap, n);
+      if (!wrapped(bar)) break;
+    }
+    setSteps(wrap, n);
+    lv = n;
+  }
+
+  // ⚠ setTimeout, not requestAnimationFrame: rAF never fires in a window that
+  // isn't drawing (and in the dev preview), and the bar must still be right
+  // the moment it is shown again.
+  let fitTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleFit() {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fit, 0);
+  }
+
+  $effect(() => {
+    const wrap = wrapEl;
+    if (!wrap) return;
+    const ro = new ResizeObserver(scheduleFit);
+    ro.observe(wrap);
+    if (wrap.firstElementChild) ro.observe(wrap.firstElementChild);
+    void document.fonts?.ready.then(scheduleFit);
+    return () => { ro.disconnect(); clearTimeout(fitTimer); };
+  });
+  // Anything that adds, removes or resizes a button re-fits.
+  $effect(() => {
+    settings.ribbonMode;
+    settings.toolbarStyle;
+    onDoc;
+    !!onsendspeech;
+    !!onsendcell;
+    !!onremove;
+    scheduleFit();
+  });
+
   // ---- prep clocks ---------------------------------------------------------
   // Click the time to correct it by hand. That is the point of the field, not a
   // nicety: the common failure in a real round is nobody stopping the clock
@@ -94,6 +170,12 @@
   const SIDES: PrepSide[] = ["aff", "neg"];
   let editingSide = $state<PrepSide | null>(null);
   let prepText = $state("");
+  // The edit box takes EXACTLY the width of the time it replaces. A bare
+  // <input> is ~20 characters wide by default, so clicking the clock used to
+  // widen it by ~120px - enough to push the clocks off the end of the bar,
+  // which wrapped them onto a second row down at the left (Adam, external
+  // monitor). Nothing around it may move when you click it.
+  let prepEditW = $state(0);
 
   // Re-attach whenever the open round changes. A clock that was running when
   // the app closed is still running - its elapsed time is real wall time - so
@@ -103,7 +185,8 @@
     prep.attach();
   });
 
-  function startEditPrep(side: PrepSide) {
+  function startEditPrep(side: PrepSide, el?: HTMLElement) {
+    prepEditW = el?.offsetWidth ?? 0;
     // Freeze it first, or the number moves while you're typing over it.
     prep.pause(side);
     editingSide = side;
@@ -124,7 +207,7 @@
      column and clipped. Everything below queries THIS element instead, which
      narrows for any reason: OS splitscreen, the doc pane, or the doc pane
      inside a splitscreened window. -->
-<div class="ribbon-wrap" data-tour="ribbon">
+<div class="ribbon-wrap" data-tour="ribbon" bind:this={wrapEl} class:s1={lv >= 1} class:s2={lv >= 2} class:s3={lv >= 3} class:s4={lv >= 4} class:s5={lv >= 5} class:s6={lv >= 6}>
 <div class="ribbon" class:compact={settings.ribbonMode === "compact"} class:retro={settings.toolbarStyle === "retro"}>
   <!-- Undo/redo and bold/italic/text-color were removed from this bar (undo
        and redo stay on ⌘Z / ⌘⇧Z; the Simple toolbar still has all five). The
@@ -161,6 +244,7 @@
            worked and these did not. -->
       <button class="rb dropped" data-tour="drop" title="They dropped this argument ({combosLabel(km.markDropped, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("dropped")}><span class="lbl">Dropped</span><span class="ico">⊘</span></button>
       <button class="rb star" title="Must answer in your next speech ({combosLabel(km.markStarred, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("starred")}><span class="lbl">★ Star</span><span class="ico">★</span></button>
+      <button class="rb impact" title="Impact they keep extending - answer it so it isn't dropped ({combosLabel(km.markImpact, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("impact")}><span class="lbl">! Impact</span><span class="ico">!</span></button>
       <button class="rb analytic" title="This is an analytic - no card ({combosLabel(km.markAnalytic, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("analytic")}><span class="lbl">Analytic</span><span class="ico">An</span></button>
       <button class="rb card" data-tour="evidence" title="This is a carded argument ({combosLabel(km.markCard, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("card")}><span class="lbl">Card</span><span class="ico">Cd</span></button>
       <button class="rb extend" title="Extend this argument into your next speech ({combosLabel(km.extendArg, mac)})" onclick={extend}><span class="lbl">➜ Extend</span><span class="ico">➜</span></button>
@@ -210,6 +294,8 @@
           <input
             class="prep-time prep-edit"
             bind:value={prepText}
+            size="5"
+            style={prepEditW ? `width: ${prepEditW}px` : ""}
             autofocus
             onblur={commitEditPrep}
             onkeydown={(e) => {
@@ -222,7 +308,7 @@
           <button
             class="prep-time"
             title="{side === 'aff' ? 'Aff' : 'Neg'} prep remaining - click to correct it by hand"
-            onclick={() => startEditPrep(side)}
+            onclick={(e) => startEditPrep(side, e.currentTarget)}
           >{prep.label(side)}</button>
         {/if}
         <button
@@ -441,11 +527,18 @@
   }
   .ribbon.compact .prep-time { min-width: 33px; padding: 0 1px; }
   .prep-time:hover { text-decoration: underline dotted; }
+  /* Same box as the time it replaces: the ring is an OUTLINE (takes no room)
+     and padding is 0, so all of the locked width is for the digits. */
   .prep-edit {
-    border: 1px solid var(--accent);
+    box-sizing: border-box;
+    font-family: inherit;
+    min-width: 0;
+    padding: 0;
+    border: none;
     border-radius: 4px;
     background: var(--panel);
-    outline: none;
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
     cursor: text;
   }
   .prep-edit:hover { text-decoration: none; }
@@ -476,6 +569,10 @@
   }
   .rb.star {
     color: var(--mark-star);
+  }
+  .rb.impact {
+    color: var(--mark-impact, #e8792b);
+    font-weight: 900;
   }
   .rb.analytic {
     color: var(--analytic);
@@ -543,51 +640,45 @@
      otherwise opening the speech doc (which takes 380px by default) drops the
      bar to a 980px column while it is still drawing 32px icons, and it clips.
      That was the reported bug. Each step is measured, not guessed. */
-  @container ribbon (max-width: 1160px) {
-    .ribbon, .ribbon.compact { --rb-size: 31px; --rb-font: 16px; }
-  }
-  @container ribbon (max-width: 1020px) {
-    .ribbon, .ribbon.compact { --rb-size: 27px; --rb-font: 14px; }
-    .ribbon .group, .ribbon.compact .group { padding: 0 2px; }
-  }
+  /* step 1 (was a fixed 1160px breakpoint) */
+  .ribbon-wrap.s1 .ribbon, .ribbon-wrap.s1 .ribbon.compact { --rb-size: 31px; --rb-font: 16px; }
+  /* step 2 (was a fixed 1020px breakpoint) */
+  .ribbon-wrap.s2 .ribbon, .ribbon-wrap.s2 .ribbon.compact { --rb-size: 27px; --rb-font: 14px; }
+  .ribbon-wrap.s2 .ribbon .group, .ribbon-wrap.s2 .ribbon.compact .group { padding: 0 2px; }
   /* The two multi-part readouts go here rather than later: together they are
      ~150px, which buys several steps' worth of room in one move, and both have
      another way in (zoom keybinds and pinch; text size in Settings). */
-  @container ribbon (max-width: 900px) {
-    .ribbon, .ribbon.compact { --rb-size: 25px; --rb-font: 13px; }
-    .ribbon .zoom-ctl, .ribbon .stepper, .ribbon .text-group { display: none; }
-  }
-  @container ribbon (max-width: 720px) {
-    .ribbon, .ribbon.compact { --rb-size: 22px; --rb-font: 12px; padding: 0 2px; }
-    .ribbon .group, .ribbon.compact .group { padding: 0 1px; }
-    .ribbon .prep-tag { display: none; }
-    .ribbon .prep-time, .ribbon.compact .prep-time { min-width: 26px; }
-    .ribbon .prep, .ribbon.compact .prep { padding: 0 1px 0 3px; }
-    .ribbon .prep-group, .ribbon.compact .prep-group { padding-left: 3px; gap: 2px; }
-    /* Measured: 24 buttons plus two clocks need ~794px here, and a 1366 laptop's
-       splitscreen half is 683. The two multi-part READOUTS are what gets cut -
-       together they are ~150px, and both have another way in: zoom has its
-       keybinds and pinch-zoom, text size is in Settings. Cutting actual debate
-       actions instead would be the wrong trade. */
-    .ribbon .zoom-ctl,
-    .ribbon .stepper { display: none; }
-  }
+  /* step 3 (was a fixed 900px breakpoint) */
+  .ribbon-wrap.s3 .ribbon, .ribbon-wrap.s3 .ribbon.compact { --rb-size: 25px; --rb-font: 13px; }
+  .ribbon-wrap.s3 .ribbon .zoom-ctl, .ribbon-wrap.s3 .ribbon .stepper, .ribbon-wrap.s3 .ribbon .text-group { display: none; }
+  /* step 4 (was a fixed 720px breakpoint) */
+  .ribbon-wrap.s4 .ribbon, .ribbon-wrap.s4 .ribbon.compact { --rb-size: 22px; --rb-font: 12px; padding: 0 2px; }
+  .ribbon-wrap.s4 .ribbon .group, .ribbon-wrap.s4 .ribbon.compact .group { padding: 0 1px; }
+  .ribbon-wrap.s4 .ribbon .prep-tag { display: none; }
+  .ribbon-wrap.s4 .ribbon .prep-time, .ribbon-wrap.s4 .ribbon.compact .prep-time { min-width: 26px; }
+  .ribbon-wrap.s4 .ribbon .prep, .ribbon-wrap.s4 .ribbon.compact .prep { padding: 0 1px 0 3px; }
+  .ribbon-wrap.s4 .ribbon .prep-group, .ribbon-wrap.s4 .ribbon.compact .prep-group { padding-left: 3px; gap: 2px; }
+  /* Measured: 24 buttons plus two clocks need ~794px here, and a 1366 laptop's
+     splitscreen half is 683. The two multi-part READOUTS are what gets cut -
+     together they are ~150px, and both have another way in: zoom has its
+     keybinds and pinch-zoom, text size is in Settings. Cutting actual debate
+     actions instead would be the wrong trade. */
+  .ribbon-wrap.s4 .ribbon .zoom-ctl,
+  .ribbon-wrap.s4 .ribbon .stepper { display: none; }
   /* A 1280 laptop's splitscreen half is 640, which the step above only just
      clears. One more notch keeps real headroom there. */
-  @container ribbon (max-width: 660px) {
-    .ribbon, .ribbon.compact { --rb-size: 19px; --rb-font: 10.5px; --rb-gap: 0px; }
-    .ribbon .group, .ribbon.compact .group { padding: 0; }
-    .ribbon .prep-time, .ribbon.compact .prep-time { min-width: 24px; }
-  }
+  /* step 5 (was a fixed 660px breakpoint) */
+  .ribbon-wrap.s5 .ribbon, .ribbon-wrap.s5 .ribbon.compact { --rb-size: 19px; --rb-font: 10.5px; --rb-gap: 0px; }
+  .ribbon-wrap.s5 .ribbon .group, .ribbon-wrap.s5 .ribbon.compact .group { padding: 0; }
+  .ribbon-wrap.s5 .ribbon .prep-time, .ribbon-wrap.s5 .ribbon.compact .prep-time { min-width: 24px; }
   /* The doc pane can take far more than half. Keep shrinking rather than
      handing someone a scrollbar the moment they open a speech doc. */
-  @container ribbon (max-width: 560px) {
-    .ribbon, .ribbon.compact { --rb-size: 17px; --rb-font: 9.5px; }
-    .ribbon .group, .ribbon.compact .group { border-right: none; }
-    .ribbon .prep-time, .ribbon.compact .prep-time { min-width: 21px; font-size: 9.5px; }
-    .ribbon .prep, .ribbon.compact .prep { padding: 0 0 0 2px; }
-    .ribbon .prep-group, .ribbon.compact .prep-group { padding-left: 2px; gap: 1px; }
-  }
+  /* step 6 (was a fixed 560px breakpoint) */
+  .ribbon-wrap.s6 .ribbon, .ribbon-wrap.s6 .ribbon.compact { --rb-size: 17px; --rb-font: 9.5px; }
+  .ribbon-wrap.s6 .ribbon .group, .ribbon-wrap.s6 .ribbon.compact .group { border-right: none; }
+  .ribbon-wrap.s6 .ribbon .prep-time, .ribbon-wrap.s6 .ribbon.compact .prep-time { min-width: 21px; font-size: 9.5px; }
+  .ribbon-wrap.s6 .ribbon .prep, .ribbon-wrap.s6 .ribbon.compact .prep { padding: 0 0 0 2px; }
+  .ribbon-wrap.s6 .ribbon .prep-group, .ribbon-wrap.s6 .ribbon.compact .prep-group { padding-left: 2px; gap: 1px; }
 
   /* ──────────────────────────────────────────────────────────────────────────
      RETRO (Settings → Appearance → Toolbar → Retro): the same bar in a classic

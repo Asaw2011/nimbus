@@ -53,10 +53,14 @@
 
   // Answer numbers: this answer's "2AC3" / "2AC 2-3" badge, when the setting
   // is on and this is your numbered column. Click it to change the number.
+  const ansPrefix = $derived.by(() => {
+    if (!cell.answerNo || !settings.answerNumbers) return null;
+    const sheet = store.round?.sheets.find((s) => s.id === sheetId);
+    return answerNumbers.prefix(store.round, col, sheet);
+  });
   const ansLabel = $derived.by(() => {
     if (!cell.answerNo || !settings.answerNumbers) return "";
-    const sheet = store.round?.sheets.find((s) => s.id === sheetId);
-    const prefix = answerNumbers.prefix(store.round, col, sheet);
+    const prefix = ansPrefix;
     if (prefix && cell.answerNo === NO_NUMBER) return "no number";
     const span = parseNo(cell.answerNo);
     return prefix && span ? spanHeading(prefix, span) : "";
@@ -64,11 +68,39 @@
   let editingNo = $state(false);
   let noDraft = $state("");
   let noBad = $state(false);
-  function startNoEdit() {
+  // The badge opens a small menu of one-click edits (group with the number
+  // before/after, ungroup, − / + to slide this and later answers, No number)
+  // plus the old type-a-number box for anything else.
+  let menuEl = $state<HTMLDivElement | undefined>();
+  let badgeEl = $state<HTMLButtonElement | undefined>();
+  let menuDown = $state(false);
+  const nb = $derived(editingNo ? answerNumbers.neighbours(sheetId, row, col) : null);
+  const head = (n: number) => (ansPrefix ? spanHeading(ansPrefix, { a: n, b: n }) : String(n));
+  function startNoEdit(badge?: HTMLElement) {
     noDraft = cell.answerNo === NO_NUMBER ? "" : (cell.answerNo ?? "");
     noBad = false;
+    // Near the top of the screen the menu opens downward so it isn't hidden
+    // under the column headers.
+    menuDown = (badge?.getBoundingClientRect().top ?? 999) < 240;
     editingNo = true;
   }
+  function menuDo(fn: () => void, close = true) {
+    fn();
+    noDraft = cell.answerNo === NO_NUMBER ? "" : (cell.answerNo ?? "");
+    noBad = false;
+    if (close) editingNo = false;
+  }
+  // A click anywhere else closes it (a typed number commits on blur).
+  $effect(() => {
+    if (!editingNo) return;
+    const away = (e: MouseEvent) => {
+      const t = e.target as Element;
+      // The badge itself toggles the menu in its own click handler.
+      if (menuEl && !menuEl.contains(t) && !badgeEl?.contains(t)) editingNo = false;
+    };
+    window.addEventListener("mousedown", away, true);
+    return () => window.removeEventListener("mousedown", away, true);
+  });
   function commitNo() {
     if (!editingNo) return;
     if (answerNumbers.setCellNo(sheetId, row, col, noDraft)) editingNo = false;
@@ -281,6 +313,9 @@
     } else if (matchesAny(e, km.markStarred)) {
       e.preventDefault();
       store.toggleAnswerMark(ref, "starred");
+    } else if (matchesAny(e, km.markImpact)) {
+      e.preventDefault();
+      store.toggleAnswerMark(ref, "impact");
     }
   }
 
@@ -308,6 +343,9 @@
     if (!active || !editor) return;
     // Referenced so the effect re-runs when selection mode flips.
     const whole = store.selectAll;
+    // Doc → flow (Alt+Z) moves the cursor while you're reading the doc: the
+    // cell must not grab the keyboard, or the next Alt+Z lands in the flow.
+    if (store.holdFocus) return;
     guard("GridCell.focus", () => {
       const wasFocused = document.activeElement === editor;
       if (!wasFocused) editor!.focus();
@@ -709,6 +747,9 @@
     } else if (matchesAny(e, km.markStarred)) {
       e.preventDefault();
       store.toggleMark(row, col, "starred");
+    } else if (matchesAny(e, km.markImpact)) {
+      e.preventDefault();
+      store.toggleMark(row, col, "impact");
     } else if (matchesAny(e, km.underline)) {
       // Like Word: underline the selection, or - with nothing selected - turn
       // underline on/off for what you type next. The browser does the editing
@@ -994,6 +1035,7 @@
   class:in-range={inRange}
   class:dropped={cell.marks?.dropped}
   class:starred={cell.marks?.starred}
+  class:impact={cell.marks?.impact}
   class:label={isLabel}
   class:aff={side === "aff"}
   class:neg={side === "neg"}
@@ -1024,41 +1066,63 @@
     <span class="cell-chip chip-{cell.chip}">{cell.chip}</span>
   {/if}
   {#if ansLabel}
+    <button
+      class="ans-no"
+      class:none={cell.answerNo === NO_NUMBER}
+      class:open={editingNo}
+      bind:this={badgeEl}
+      title={cell.answerNo === NO_NUMBER ? "Not numbered (an overview) - click to give it a number" : `This answers ${ansLabel} - click to group it, change it, or make it an overview`}
+      onmousedown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+      onclick={(e) => { e.stopPropagation(); if (editingNo) editingNo = false; else startNoEdit(e.currentTarget); }}
+    >{ansLabel}</button>
     {#if editingNo}
-      <!-- "No number": an overview (or anything that answers no one argument)
-           keeps its own heading and goes first. mousedown is prevented so the
-           box doesn't blur-commit what's typed before the click lands. -->
-      <button
-        class="ans-none"
-        title="Don't number this one - for an overview. It keeps its own heading and goes at the top of the speech."
-        onmousedown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-        onclick={(e) => { e.stopPropagation(); editingNo = false; answerNumbers.setCellNo(sheetId, row, col, NO_NUMBER); }}
-      >No number</button>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        class="ans-no-edit"
-        class:bad={noBad}
-        bind:value={noDraft}
-        autofocus
-        placeholder="3 or 2-3"
-        title="Type 3, or 2-3 for a group. Or press No number for an overview."
-        onmousedown={(e) => e.stopPropagation()}
-        onclick={(e) => e.stopPropagation()}
-        onkeydown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Enter") { e.preventDefault(); commitNo(); }
-          else if (e.key === "Escape") { e.preventDefault(); editingNo = false; }
-        }}
-        onblur={() => { if (editingNo) answerNumbers.setCellNo(sheetId, row, col, noDraft); editingNo = false; }}
-      />
-    {:else}
-      <button
-        class="ans-no"
-        class:none={cell.answerNo === NO_NUMBER}
-        title={cell.answerNo === NO_NUMBER ? "Not numbered (an overview) - click to give it a number" : `This answers ${ansLabel} - click to change the number, or make it an overview with No number`}
-        onmousedown={(e) => { e.preventDefault(); e.stopPropagation(); }}
-        onclick={(e) => { e.stopPropagation(); startNoEdit(); }}
-      >{ansLabel}</button>
+      <!-- One-click edits instead of typing "2-3" into a 9px box. Every button
+           prevents mousedown so the number box never blur-commits half-typed
+           text before the click lands. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+      <div class="ans-menu" class:down={menuDown} bind:this={menuEl}
+        onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()}>
+        <div class="am-row">
+          <button class="am-step" disabled={!nb?.canDown}
+            title="This answer and every one after it go DOWN a number"
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => menuDo(() => answerNumbers.shiftFrom(sheetId, row, col, -1), false)}>−</button>
+          <input
+            class="ans-no-edit"
+            class:bad={noBad}
+            bind:value={noDraft}
+            placeholder="3 or 2-3"
+            title="Or type it: 3, or 2-3 for a group. Enter to set."
+            onkeydown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") { e.preventDefault(); commitNo(); }
+              else if (e.key === "Escape") { e.preventDefault(); editingNo = false; }
+            }}
+            onblur={() => { if (editingNo && noDraft.trim() !== (cell.answerNo === NO_NUMBER ? "" : (cell.answerNo ?? ""))) answerNumbers.setCellNo(sheetId, row, col, noDraft); }}
+          />
+          <button class="am-step" disabled={!nb}
+            title="This answer and every one after it go UP a number - you skipped one"
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => menuDo(() => answerNumbers.shiftFrom(sheetId, row, col, 1), false)}>+</button>
+        </div>
+        {#if nb?.above}
+          <button class="am-act" onmousedown={(e) => e.preventDefault()}
+            onclick={() => menuDo(() => answerNumbers.groupWithAbove(sheetId, row, col))}>↑ Group with {head(nb.above)}</button>
+        {/if}
+        {#if nb}
+          <button class="am-act" onmousedown={(e) => e.preventDefault()}
+            onclick={() => menuDo(() => answerNumbers.groupWithNext(sheetId, row, col))}>↓ Group with {head(nb.below)}</button>
+        {/if}
+        {#if nb && nb.span.b > nb.span.a}
+          <button class="am-act" onmousedown={(e) => e.preventDefault()}
+            onclick={() => menuDo(() => answerNumbers.ungroup(sheetId, row, col))}>Ungroup</button>
+        {/if}
+        {#if cell.answerNo !== NO_NUMBER}
+          <button class="am-act am-none" title="For an overview: keeps its own heading and goes at the top of the speech"
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => menuDo(() => answerNumbers.setCellNo(sheetId, row, col, NO_NUMBER))}>No number (overview)</button>
+        {/if}
+      </div>
     {/if}
   {/if}
   <!-- Everything that isn't a part of a block lives in ONE box, because when a
@@ -1181,6 +1245,7 @@
               class:card={own.marks?.evidence === "card"}
               class:dropped={own.marks?.dropped}
               class:starred={own.marks?.starred}
+              class:impact={own.marks?.impact}
             >
               <div
                 class="at-text"
@@ -1232,6 +1297,7 @@
               class:card={ans.marks?.evidence === "card"}
               class:dropped={ans.marks?.dropped}
               class:starred={ans.marks?.starred}
+              class:impact={ans.marks?.impact}
               title={firstAnswerCol ? `Answers “${lit.text}”` : `On “${shortPart(lit.text)}”`}
             >
               <div
@@ -1469,23 +1535,21 @@
   }
   /* Answer numbers. Bottom-right, in a reserved strip like the reply tag, so
      it never sits on top of the text. Clear of the partner dot's corner. */
-  .cell:has(.ans-no),
-  .cell:has(.ans-no-edit),
-  .cell:has(.ans-none) {
-    padding-bottom: 14px;
+  /* 11px, up from 9px: partners couldn't find or hit the old one. */
+  .cell:has(.ans-no) {
+    padding-bottom: 19px;
   }
-  .ans-no,
-  .ans-no-edit {
+  .ans-no {
     position: absolute;
-    bottom: 1px;
+    bottom: 2px;
     right: 12px;
     z-index: 3;
     font: inherit;
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 800;
-    line-height: 1.3;
-    border-radius: 3px;
-    padding: 0 3px;
+    line-height: 1.35;
+    border-radius: 4px;
+    padding: 0 6px;
   }
   .ans-no {
     color: var(--accent);
@@ -1503,41 +1567,95 @@
   .ans-no:hover::after {
     content: " ✎";
   }
-  .ans-no-edit {
-    width: 52px;
-    color: var(--text);
-    background: var(--input-bg, var(--bg));
-    border: 1px solid var(--accent);
-    outline: none;
+  .ans-no.open {
+    opacity: 1;
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
   }
-  .ans-no-edit.bad {
-    border-color: #d33;
-  }
+  .ans-no.open:hover::after { content: ""; }
   .ans-no.none {
     opacity: 0.6;
     font-weight: 600;
     border-style: dashed;
   }
-  .ans-none {
+  /* The badge's menu: sits just above the badge (below it near the top of
+     the screen), right-aligned to it. */
+  .ans-menu {
     position: absolute;
-    bottom: 1px;
-    right: 68px;
-    z-index: 3;
+    right: 8px;
+    bottom: 22px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 170px;
+    padding: 6px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    font-family: system-ui, sans-serif;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .ans-menu.down {
+    bottom: auto;
+    top: calc(100% - 2px);
+  }
+  .am-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 3px;
+  }
+  .am-step {
+    width: 30px;
+    height: 28px;
+    flex-shrink: 0;
     font: inherit;
-    font-size: 9px;
+    font-size: 16px;
     font-weight: 700;
-    line-height: 1.3;
-    padding: 0 5px;
-    border-radius: 3px;
-    border: 1px solid var(--accent);
-    background: var(--accent);
-    color: var(--bg);
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .am-step:hover:not(:disabled) { border-color: var(--accent); }
+  .am-step:disabled { opacity: 0.35; cursor: default; }
+  .ans-no-edit {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    box-sizing: border-box;
+    text-align: center;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    background: var(--input-bg, var(--bg));
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    outline: none;
+  }
+  .ans-no-edit:focus { border-color: var(--accent); }
+  .ans-no-edit.bad {
+    border-color: #d33;
+  }
+  .am-act {
+    font: inherit;
+    text-align: left;
+    color: var(--text);
+    background: none;
+    border: none;
+    border-radius: 5px;
+    padding: 6px 8px;
     cursor: pointer;
     white-space: nowrap;
   }
-  .ans-none:hover {
-    filter: brightness(1.1);
-  }
+  .am-act:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .am-none { color: var(--text-dim); }
   .cell-chip {
     position: absolute;
     top: 2px;
@@ -1889,6 +2007,30 @@
   .cell.starred {
     box-shadow: inset 3px 0 0 var(--mark-star);
   }
+  /* Impact ! (they keep extending it): a filled "!" in front of the text, like
+     a bullet, so it reads at a glance and never fights the left/right bars the
+     other marks use. The text steps right to make room. */
+  .cell.impact::before,
+  .answer-tile.impact::before {
+    content: "!";
+    position: absolute;
+    top: 4px;
+    left: 5px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--mark-impact, #e8792b);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 900;
+    line-height: 14px;
+    text-align: center;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .answer-tile.impact::before { top: 3px; left: 4px; }
+  .cell.impact .editor { padding-left: 23px; }
+  .answer-tile.impact { padding-left: 21px; }
   .cell.dropped.starred {
     box-shadow:
       inset 3px 0 0 var(--mark-dropped),

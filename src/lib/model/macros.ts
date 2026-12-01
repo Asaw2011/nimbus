@@ -111,6 +111,10 @@ function makeFlowApi() {
       const cur = store.cursor;
       if (cur) store.toggleMark(cur.row, cur.col, "starred");
     },
+    impact: () => {
+      const cur = store.cursor;
+      if (cur) store.toggleMark(cur.row, cur.col, "impact");
+    },
     analytic: () => {
       const cur = store.cursor;
       if (cur) store.toggleEvidence(cur.row, cur.col, "analytic");

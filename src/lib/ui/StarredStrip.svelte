@@ -10,7 +10,10 @@
     onjump,
   }: { hereId: string | null; bottom?: boolean; onjump: (sheetId: string, row: number, col: number) => void } = $props();
 
-  type Star = { key: string; sheetId: string; page: string; row: number; col: number; speech: string; text: string; cell: Cell };
+  // Impact ! marks ride along with stars: both mean "don't lose this".
+  type Kind = "starred" | "impact";
+  type Star = { key: string; kind: Kind; sheetId: string; page: string; row: number; col: number; speech: string; text: string; cell: Cell };
+  const KINDS: Kind[] = ["starred", "impact"];
 
   const stars = $derived.by(() => {
     const r = store.round;
@@ -21,15 +24,14 @@
       if (s.id === hereId) continue;
       s.rows.forEach((row, ri) => {
         row.cells.forEach((cell, ci) => {
-          if (cell.marks?.starred) {
-            out.push({ key: `${s.id}:${row.id}:${ci}`, sheetId: s.id, page: s.title || "(untitled)", row: ri, col: ci, speech: speeches[ci]?.abbr ?? "", text: cell.text, cell });
+          for (const kind of KINDS) if (cell.marks?.[kind]) {
+            out.push({ key: `${s.id}:${row.id}:${ci}:${kind}`, kind, sheetId: s.id, page: s.title || "(untitled)", row: ri, col: ci, speech: speeches[ci]?.abbr ?? "", text: cell.text, cell });
           }
           // block parts carry their own answer tiles, those can be starred too
           for (const it of cell.items ?? []) {
             for (const [sid, a] of Object.entries(it.answers ?? {})) {
-              if (!a.marks?.starred) continue;
               const col = speeches.findIndex((sp) => sp.id === sid);
-              out.push({ key: `${s.id}:${it.id}:${sid}`, sheetId: s.id, page: s.title || "(untitled)", row: ri, col: col < 0 ? ci : col, speech: speeches[col]?.abbr ?? "", text: a.text, cell: a });
+              for (const kind of KINDS) if (a.marks?.[kind]) out.push({ key: `${s.id}:${it.id}:${sid}:${kind}`, kind, sheetId: s.id, page: s.title || "(untitled)", row: ri, col: col < 0 ? ci : col, speech: speeches[col]?.abbr ?? "", text: a.text, cell: a });
             }
           }
         });
@@ -39,10 +41,12 @@
   });
 
   let open = $state(true);
+  const nStar = $derived(stars.filter((s) => s.kind === "starred").length);
+  const nImpact = $derived(stars.length - nStar);
 
   function unstar(st: Star) {
     store.mutate(() => {
-      if (st.cell.marks) st.cell.marks.starred = false;
+      if (st.cell.marks) st.cell.marks[st.kind] = false;
     });
   }
 </script>
@@ -50,17 +54,17 @@
 {#if stars.length}
   <div class="starred" class:bottom role="region" aria-label="Starred on other pages">
     <button class="toggle" onclick={() => (open = !open)} title={open ? "Hide starred arguments" : "Show starred arguments"}>
-      <span class="star">★</span> {stars.length} starred on other pages <span class="caret">{open ? "▾" : "▸"}</span>
+      {#if nStar}<span class="star">★</span> {nStar} starred{/if}{#if nStar && nImpact} · {/if}{#if nImpact}<span class="imp">!</span> {nImpact} {nImpact === 1 ? "impact" : "impacts"}{/if} on other pages <span class="caret">{open ? "▾" : "▸"}</span>
     </button>
     {#if open}
       <div class="chips">
         {#each stars as st (st.key)}
           <span class="chip">
-            <button class="go" onclick={() => onjump(st.sheetId, st.row, st.col)} title="Go to it: {st.page}{st.speech ? ` · ${st.speech}` : ''}">
-              <b>{st.page}</b>{#if st.speech}<span class="sp">{st.speech}</span>{/if}
+            <button class="go" class:impact={st.kind === "impact"} onclick={() => onjump(st.sheetId, st.row, st.col)} title="Go to it: {st.page}{st.speech ? ` · ${st.speech}` : ''}">
+              {#if st.kind === "impact"}<span class="imp">!</span>{/if}<b>{st.page}</b>{#if st.speech}<span class="sp">{st.speech}</span>{/if}
               <span class="txt">{st.text.trim() || "(empty cell)"}</span>
             </button>
-            <button class="x" onclick={() => unstar(st)} title="Unstar">×</button>
+            <button class="x" onclick={() => unstar(st)} title={st.kind === "impact" ? "Clear the impact mark" : "Unstar"}>×</button>
           </span>
         {/each}
       </div>
@@ -96,6 +100,7 @@
     flex-shrink: 0;
   }
   .star { color: #e3a008; }
+  .imp { color: var(--mark-impact, #e8792b); font-weight: 900; }
   .caret { color: var(--text-dim); }
   .chips {
     display: flex;

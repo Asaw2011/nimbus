@@ -143,6 +143,7 @@
           <ul>
             <li><b>Dropped</b> (<kbd>{combosLabel(km.markDropped, mac)}</kbd>) - a conceded argument.</li>
             <li><b>Star</b> (<kbd>{combosLabel(km.markStarred, mac)}</kbd>) - must-answer. Stars on your other pages show in a gold strip by the tabs; click one to jump to it, × to unstar.</li>
+            <li><b>Impact !</b> (<kbd>{combosLabel(km.markImpact, mac)}</kbd>) - an impact the other team keeps extending, so you don't drop it. Shows an orange ! on the cell and rides in the same strip as stars.</li>
             <li><b>Analytic</b> (<kbd>{combosLabel(km.markAnalytic, mac)}</kbd>) - green ink, your own analysis.</li>
             <li><b>Card</b> (<kbd>{combosLabel(km.markCard, mac)}</kbd>) - evidence, purple ink.</li>
             <li><b>Extend</b> (<kbd>{combosLabel(km.extendArg, mac)}</kbd>) - draws an arrow carrying the argument to the next same-side speech.</li>
@@ -533,11 +534,13 @@
             <b>1AR</b> (by the NC, advantage pages) and the <b>NR</b> (by the 1AR); in <b>PF</b>, the rebuttals.
           </p>
           <ul>
-            <li>Each new answer you put in the column takes the next number by itself - the small badge on the cell shows it. Click a badge to change it (<b>3</b>, or <b>2-3</b> for a group).</li>
+            <li>Each new answer you put in the column takes the next number by itself - the badge on the cell shows it.</li>
+            <li><b>Grouping:</b> click a badge and press <b>Group with…</b> the number before or after it (2AC 2 + 2AC 3 → <b>2AC 2-3</b>), or select several answers and press <kbd>{combosLabel(km.answerGroup, mac)}</kbd>. <b>Ungroup</b> splits it back.</li>
+            <li><b>Skipped or missed an argument?</b> Click the badge and press <b>+</b> (or <b>−</b>): that answer and every one after it move a number. You can still type a number (<b>3</b>, <b>2-3</b>) in the box.</li>
             <li><b>Another card for the same answer:</b> press <kbd>{combosLabel(km.insertRowBelow, mac)}</kbd> under it - the new row keeps that answer's number.</li>
             <li><b>Went back up the flow?</b> An answer you put above others takes the number after the answer above it, and the ones below move up a number.</li>
             <li><b>An overview, or anything that answers no one argument:</b> click its badge and press <b>No number</b>. It keeps its own heading, goes at the top of the speech, and the answers after it move down a number.</li>
-            <li>To answer out of order or group, use the column header's <b>‹ ›</b> and <b>+</b> first, or <kbd>{combosLabel(km.answerNext, mac)}</kbd> / <kbd>{combosLabel(km.answerPrev, mac)}</kbd> and <kbd>{combosLabel(km.answerGroup, mac)}</kbd>.</li>
+            <li>To set up the NEXT answer before you type it, use the column header's <b>‹ ›</b> and <b>+</b>, or <kbd>{combosLabel(km.answerNext, mac)}</kbd> / <kbd>{combosLabel(km.answerPrev, mac)}</kbd> and <kbd>{combosLabel(km.answerGroup, mac)}</kbd>.</li>
             <li>Sending the column (<kbd>{combosLabel(km.sendRowToDoc, mac)}</kbd>) puts your answers in <b>number order</b>, each under its number and a <b>[xxx]</b> line with what they said, then what's under your block - however you inserted them. These sends add to the end of the doc.</li>
             <li>Only your own answers are numbered - never the other team's columns, so it doesn't matter how you and your partner flowed them.</li>
           </ul>

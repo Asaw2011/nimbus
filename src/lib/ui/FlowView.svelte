@@ -34,6 +34,7 @@
   import { sendOpsToCardMirror } from "$lib/doc/cmClipboard";
   import { cardmirror, editorFor } from "$lib/doc/cardmirror.svelte";
   import { answerNumbers, cellFilled, parseNo, spanHeading, type Span } from "$lib/model/lineup.svelte";
+  import { cmItemsToLines } from "$lib/model/flowLines";
   import { formatOf, pageNames } from "$lib/model/turns";
   import { track, feature } from "$lib/telemetry/telemetry";
   import { renameFileToMatchTitle } from "$lib/model/filedoc.svelte";
@@ -592,6 +593,24 @@
     return () => un?.();
   });
 
+  // CardMirror → flow: the Nimbus plugin's "Nimbus: send to flow" (Alt+Z in
+  // CardMirror) posts CardMirror's own extractSelection() items to our local
+  // flow-app server (flowapp.rs /flow), which hands them here. Each tag /
+  // analytic becomes a line; a cite right after a tag adds its author
+  // ("[Smith 24]"); pocket/hat/block headings are skipped unless that's all
+  // there is. Same landing rules as Alt+Z in our own doc pane.
+  $effect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let un: (() => void) | undefined;
+    (async () => {
+      const { listen } = await import("@tauri-apps/api/event");
+      un = await listen<unknown>("flow-lines", (e) => {
+        if (Array.isArray(e.payload)) linesToFlow(cmItemsToLines(e.payload));
+      });
+    })();
+    return () => un?.();
+  });
+
   // Drop a .docx onto the doc pane to open it - no Open dialog. The window has
   // `dragDropEnabled: false`, so OS file drops arrive as ordinary HTML5 drop
   // events (dataTransfer.files) rather than Tauri's drag-drop event.
@@ -969,6 +988,24 @@
     return [...(first === row ? answerHeadOps(sheet, row, col, prefix, span) : []), ...cellDocOps(cell, undefined, true)];
   }
 
+
+  /** Doc → flow (Alt+Z in the doc pane): the tag(s) you're on land in the
+   *  flow cell you last selected, and the flow steps down so the next press
+   *  carries on. Never overwrites - filled cells are skipped. */
+  function linesToFlow(lines: { text: string; kind: "card" | "analytic" | null }[]) {
+    if (!lines.length) {
+      flashSend("Click a tag in the doc first, then press it again");
+      return;
+    }
+    const n = store.linesToFlow(lines);
+    if (n < 0) {
+      flashSend("Click the flow cell it should go in first - then Alt+Z in the doc");
+      return;
+    }
+    const sp = round?.template.speeches[store.cursor?.col ?? -1]?.abbr;
+    flashSend(`${n === 1 ? "1 line" : `${n} lines`} → flow${sp ? ` (${sp})` : ""}`);
+  }
+
   /** Alt+] / Alt+[ (and Shift for groups): move "Now answering" on the column
    *  you're in, or the page's numbered column. False = not ours, let it pass. */
   function stepAnswer(how: "next" | "prev" | "group" | "ungroup"): boolean {
@@ -982,8 +1019,31 @@
       flashSend(sideless ? "Answer numbers: click # mine on the column you speak in first" : "Answer numbers work on your first answering speech - the 2AC (case pages), the 2NC/1NR, LD's 1AR and NR, PF's rebuttals");
       return true;
     }
+    const prefix = answerNumbers.prefix(round, col, sheet) ?? "";
+    // Group / ungroup act on what you're ON: a selection of answers groups
+    // them into one; an answer you're in groups with the next number. Only
+    // on an empty row (about to answer) do they set up the NEXT answer.
+    if (how === "group" || how === "ungroup") {
+      const r = store.selRect;
+      if (how === "group" && r && store.hasMultiSelection && r.c0 === r.c1 && r.c0 === col) {
+        const rows = Array.from({ length: r.r1 - r.r0 + 1 }, (_, i) => r.r0 + i);
+        if (answerNumbers.groupRows(sheet.id, rows, col)) {
+          const s = parseNo(sheet.rows[r.r0]?.cells[col]?.answerNo);
+          flashSend(s ? `Grouped: ${spanHeading(prefix, s)}` : "Grouped");
+          return true;
+        }
+      }
+      const cur = store.cursor;
+      if (cur && cur.col === col && parseNo(sheet.rows[cur.row]?.cells[col]?.answerNo)) {
+        if (how === "group") answerNumbers.groupWithNext(sheet.id, cur.row, col);
+        else answerNumbers.ungroup(sheet.id, cur.row, col);
+        const s = parseNo(sheet.rows[cur.row]?.cells[col]?.answerNo);
+        if (s) flashSend(`This answer: ${spanHeading(prefix, s)}`);
+        return true;
+      }
+    }
     const s = answerNumbers.step(round, sheet, col, how);
-    flashSend(`Now answering ${spanHeading(answerNumbers.prefix(round, col, sheet) ?? "", s)}`);
+    flashSend(`Now answering ${spanHeading(prefix, s)}`);
     return true;
   }
 
@@ -1995,6 +2055,7 @@
                   onpopout={popOutActiveDoc}
                   onTilde={docsStore.activeId !== docsStore.speechDocId ? (nodes) => void routeToSpeech(nodes) : null}
                   onTildeCursor={docsStore.activeId !== docsStore.speechDocId ? (nodes) => void routeToSpeech(nodes, true) : null}
+                  onToFlow={linesToFlow}
                 />
               {/key}
             {/if}

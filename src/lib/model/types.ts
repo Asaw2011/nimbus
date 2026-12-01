@@ -54,6 +54,8 @@ export interface CellMarks {
   dropped?: boolean;
   /** Flag: must address in next speech */
   starred?: boolean;
+  /** Flag: an impact they keep extending - answer it so it isn't dropped. */
+  impact?: boolean;
   /** What kind of argument this is - colors the ink (settings-configurable). */
   evidence?: "analytic" | "card";
   /** Custom ink color for this cell (overrides side/evidence ink). */

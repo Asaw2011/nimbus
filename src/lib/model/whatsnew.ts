@@ -24,6 +24,16 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.7.9",
+    headline: "Flow tags straight from CardMirror, flag impacts with !, and group answers in one click.",
+    items: [
+      "**Send a tag from CardMirror to your flow with Alt+Z.** Get the **Nimbus Flow** plugin in CardMirror, click the flow cell where their argument goes, then click a tag in their doc and press Alt+Z. It lands in that cell with the author (\"[Smith 24]\") and Nimbus moves down a row, so you just keep going. Click a Block heading to send every tag under it. Alt+Z does the same thing in Nimbus's own doc pane.",
+      "**New: Impact ! (orange).** Next to the star on the toolbar (Ctrl/⌘+Shift+1). Flag an impact the other team keeps extending so you don't drop it - it shows in the same strip as your stars when you're on another page.",
+      "**Answer numbers are easier to group.** The number on each answer is bigger, and clicking it gives you buttons: **Group with 2AC 3** (or the one before), **Ungroup**, and **− / +** to slide that answer and every one after it when you skipped one. Or select several answers and press Shift+Alt+].",
+      "**The toolbar fits any screen.** It now measures what fits instead of guessing from the window size, so it never wraps on a big monitor or a split screen. Clicking a prep clock to fix the time no longer makes the clocks jump to a second row.",
+    ],
+  },
+  {
     version: "1.7.8",
     headline: "New flows are ready to name - just start typing.",
     items: [

@@ -73,7 +73,7 @@
     });
   }
 
-  function mark(kind: "dropped" | "starred") {
+  function mark(kind: "dropped" | "starred" | "impact") {
     store.applyToTargets((c) => {
       const m = (c.marks ??= {});
       m[kind] = !m[kind];
@@ -124,6 +124,12 @@
   const SIDES: PrepSide[] = ["aff", "neg"];
   let editingSide = $state<PrepSide | null>(null);
   let prepText = $state("");
+  // The edit box takes EXACTLY the width of the time it replaces. A bare
+  // <input> is ~20 characters wide by default, so clicking the clock used to
+  // widen it by ~120px - enough to push the clocks off the end of the bar,
+  // which wrapped them onto a second row down at the left (Adam, external
+  // monitor). Nothing around it may move when you click it.
+  let prepEditW = $state(0);
 
   // Re-attach whenever the open round changes. A clock that was running when
   // the app closed is still running - its elapsed time is real wall time - so
@@ -133,7 +139,8 @@
     prep.attach();
   });
 
-  function startEditPrep(side: PrepSide) {
+  function startEditPrep(side: PrepSide, el?: HTMLElement) {
+    prepEditW = el?.offsetWidth ?? 0;
     // Freeze it first, or the number moves while you're typing over it.
     prep.pause(side);
     editingSide = side;
@@ -203,6 +210,7 @@
            mark lands on the whole cell instead of the tile. -->
       <button class="rb" data-tour="drop" title="They dropped this argument ({combosLabel(km.markDropped, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("dropped")}>Dropped</button>
       <button class="rb" title="Must answer in your next speech ({combosLabel(km.markStarred, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("starred")}>Star</button>
+      <button class="rb" title="Impact they keep extending - answer it so it isn't dropped ({combosLabel(km.markImpact, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => mark("impact")}>Impact !</button>
       <button class="rb" title="This is an analytic - no card ({combosLabel(km.markAnalytic, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("analytic")}>Analytic</button>
       <button class="rb" data-tour="evidence" title="This is a carded argument ({combosLabel(km.markCard, mac)})" onmousedown={(e) => e.preventDefault()} onclick={() => evidence("card")}>Card</button>
       <button class="rb" title="Extend this argument into your next speech ({combosLabel(km.extendArg, mac)})" onclick={extend}>Extend</button>
@@ -259,6 +267,8 @@
             <input
               class="prep-time prep-edit"
               bind:value={prepText}
+              size="5"
+              style={prepEditW ? `width: ${prepEditW}px` : ""}
               autofocus
               onblur={commitEditPrep}
               onkeydown={(e) => {
@@ -271,7 +281,7 @@
             <button
               class="prep-time"
               title="{side === 'aff' ? 'Aff' : 'Neg'} prep remaining - click to correct it by hand"
-              onclick={() => startEditPrep(side)}
+              onclick={(e) => startEditPrep(side, e.currentTarget)}
             >{prep.label(side)}</button>
           {/if}
           <button
@@ -546,11 +556,18 @@
     cursor: text;
   }
   .prep-time:hover { text-decoration: underline dotted; }
+  /* Same box as the time it replaces: the ring is an OUTLINE (takes no room)
+     and padding is 0, so all of the locked width is for the digits. */
   .prep-edit {
-    border: 1px solid var(--accent);
+    box-sizing: border-box;
+    font-family: inherit;
+    min-width: 0;
+    padding: 0;
+    border: none;
     border-radius: 4px;
     background: var(--panel);
-    outline: none;
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
     cursor: text;
   }
   .prep-edit:hover { text-decoration: none; }

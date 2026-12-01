@@ -24,6 +24,7 @@ export type ActionId =
   | "replyToArg"
   | "markDropped"
   | "markStarred"
+  | "markImpact"
   | "underline"
   | "markAnalytic"
   | "markCard"
@@ -68,7 +69,8 @@ export type ActionId =
   | "docItalic"
   | "docFind"
   | "docQuickCards"
-  | "sendToSpeechCursor";
+  | "sendToSpeechCursor"
+  | "sendLineToFlow";
 
 export const ACTION_LABELS: Record<ActionId, string> = {
   insertRowBelow: "Insert row below",
@@ -85,6 +87,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   replyToArg: "Answer this argument (jump to your reply, linked)",
   markDropped: "Mark dropped",
   markStarred: "Star (must answer)",
+  markImpact: "Impact ! (they keep extending it)",
   underline: "Underline (whole cell)",
   markAnalytic: "Mark as analytic (colors ink)",
   markCard: "Mark as card (colors ink)",
@@ -129,6 +132,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   docFind: "Find in document",
   docQuickCards: "Quick cards (save / insert snippets)",
   sendToSpeechCursor: "Send card to ★ speech doc at cursor (vs ` = end)",
+  sendLineToFlow: "Send the tag you're on to the flow (into the selected cell)",
 };
 
 /** Each action can have any number of bindings (including none). */
@@ -168,6 +172,9 @@ export const DEFAULT_KEYMAP: Record<ActionId, Combo[]> = {
   replyToArg: [{ key: "g", mod: true, shift: true }],
   markDropped: [{ key: "d", mod: true }],
   markStarred: [{ key: "s", mod: true, shift: true }],
+  // Ctrl/⌘+Shift+1 - the key with ! on it, which is the mark's glyph. With
+  // Shift held the browser reports "!" (US layout), so that is what is matched.
+  markImpact: [{ key: "!", mod: true, shift: true }],
   underline: [{ key: "u", mod: true }],
   markAnalytic: [{ key: "a", mod: true, shift: true }],
   markCard: [{ key: "c", mod: true, shift: true }],
@@ -229,6 +236,10 @@ export const DEFAULT_KEYMAP: Record<ActionId, Combo[]> = {
   docFind: [{ key: "f", mod: true }],
   docQuickCards: [{ key: "'", mod: true }],
   sendToSpeechCursor: [{ key: "`", mod: true }],
+  // Doc → flow, like Ebb: click a tag in their doc, press it, the tag lands in
+  // the flow cell you had selected and the flow steps down a row. Alt+Z is
+  // what the teammate who asked for it suggested; free everywhere.
+  sendLineToFlow: [{ key: "z", alt: true }],
 };
 
 /** Keybind actions grouped into sections for the Settings UI. Every ActionId
@@ -241,7 +252,7 @@ export const ACTION_GROUPS: ActionGroup[] = [
   },
   {
     title: "Flowing & marks",
-    actions: ["extendArg", "replyToArg", "markDropped", "markStarred", "underline", "markAnalytic", "markCard", "authorLookup"],
+    actions: ["extendArg", "replyToArg", "markDropped", "markStarred", "markImpact", "underline", "markAnalytic", "markCard", "authorLookup"],
   },
   {
     title: "Send to speech doc",
@@ -268,7 +279,7 @@ export const ACTION_GROUPS: ActionGroup[] = [
     actions: [
       "docPocket", "docHat", "docBlock", "docTag", "docAnalytic", "docUndertag", "docBody",
       "docCite", "docEmphasis", "docUnderline", "docClearFormat", "docBold", "docItalic", "docFind", "docQuickCards",
-      "sendToSpeechCursor",
+      "sendToSpeechCursor", "sendLineToFlow",
     ],
   },
 ];
@@ -308,8 +319,13 @@ export function actionLabel(action: ActionId, bulkRows: number, jumpRows = 5): s
 }
 
 export function matches(e: KeyboardEvent, combo: Combo): boolean {
+  const k = e.key.toLowerCase();
+  // macOS: Option+letter TYPES a symbol (⌥Z reports "Ω"), so an Alt+letter
+  // bind could never fire there. Fall back to the physical key, but only when
+  // the reported key isn't a plain letter - so other layouts are untouched.
+  const phys = e.altKey && !/^[a-z]$/.test(k) && /^Key[A-Z]$/.test(e.code ?? "") ? e.code.slice(3).toLowerCase() : null;
   return (
-    e.key.toLowerCase() === combo.key &&
+    (k === combo.key || phys === combo.key) &&
     (e.metaKey || e.ctrlKey) === !!combo.mod &&
     e.shiftKey === !!combo.shift &&
     e.altKey === !!combo.alt

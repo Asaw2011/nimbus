@@ -30,6 +30,9 @@
   import QuickCards from "./QuickCards.svelte";
   import "$lib/cardmirror/cardmirror.css";
 
+  /** One line for the flow (doc → flow, Alt+Z). */
+  type FlowLine = { text: string; kind: "card" | "analytic" | null };
+
   let {
     onchange = null,
     initialDoc = null,
@@ -41,6 +44,7 @@
     poppedOut = false,
     onTilde = null,
     onTildeCursor = null,
+    onToFlow = null,
   }: {
     onchange?: (() => void) | null;
     initialDoc?: unknown;
@@ -59,6 +63,8 @@
     /** Like onTilde, but sends to the speech doc AT ITS CURSOR rather than the
      *  end. Bound to the rebindable `sendToSpeechCursor` action. */
     onTildeCursor?: ((cmNodes: unknown[]) => void) | null;
+    /** Doc → flow (Alt+Z): the tag(s) you're on, as flow lines. */
+    onToFlow?: ((lines: FlowLine[]) => void) | null;
   } = $props();
 
   // Shared by the pinch action and the Ctrl +/-/0 keyboard fallback so both
@@ -1260,6 +1266,44 @@
     }
   }
 
+  /**
+   * Doc → flow: what Alt+Z sends. A selection inside one line → exactly that
+   * text. Otherwise every top-level node the cursor/selection touches: a card
+   * → its tag plus the author from its cite ("[Smith 24]"), an analytic → its
+   * text, a heading or body line → its text. Empty lines are skipped.
+   */
+  function captureForFlow(): FlowLine[] {
+    if (!view) return [];
+    const state = view.state;
+    const sel = state.selection;
+    const kindOf = (n: PMNode | null | undefined): FlowLine["kind"] =>
+      n?.type.name === "card" ? "card" : n?.type.name === "analytic_unit" ? "analytic" : null;
+    const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+    if (!sel.empty && sel.$from.sameParent(sel.$to)) {
+      const text = clean(state.doc.textBetween(sel.from, sel.to, " "));
+      return text ? [{ text, kind: sel.$from.depth ? kindOf(sel.$from.node(1)) : null }] : [];
+    }
+    const out: FlowLine[] = [];
+    const from = sel.from;
+    const to = Math.max(sel.to, sel.from + 1);
+    state.doc.forEach((node, pos) => {
+      if (pos + node.nodeSize <= from || pos >= to) return;
+      const kind = kindOf(node);
+      let text = clean(kind ? (node.firstChild?.textContent ?? "") : node.textContent);
+      if (kind === "card") {
+        let cite = "";
+        node.descendants((d) => {
+          if (cite) return false;
+          if (d.isText && d.marks.some((m) => m.type.name === "cite_mark")) cite = clean(d.text ?? "");
+          return true;
+        });
+        if (cite && cite.length <= 40) text = text ? `${text} [${cite}]` : cite;
+      }
+      if (text) out.push({ text, kind });
+    });
+    return out;
+  }
+
   /** Insert CardMirror node JSON at the cursor (after the current top-level
    *  node), keeping images. Used by "send to speech" and at-cursor sends. */
   export function insertCMAtCursor(nodes: unknown[]) {
@@ -1341,6 +1385,11 @@
     // Rebindable variant - send to the speech doc AT ITS CURSOR (` = end).
     if (onTildeCursor && matchesAny(e, settings.keymap.sendToSpeechCursor)) {
       onTildeCursor(captureForTilde());
+      return true;
+    }
+    // Doc → flow (Alt+Z): the tag you're on goes into the selected flow cell.
+    if (onToFlow && matchesAny(e, settings.keymap.sendLineToFlow)) {
+      onToFlow(captureForFlow());
       return true;
     }
     // Undo/redo - handled explicitly here (this runs before every other keymap)

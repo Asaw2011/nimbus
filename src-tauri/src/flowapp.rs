@@ -10,9 +10,10 @@
 
 use serde_json::json;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// One queued card: the CardMirror-native HTML plus, optionally, the doc it is
 /// addressed to — CardMirror's own doc **uid** (the `target` field of its
@@ -198,6 +199,30 @@ pub fn start(app: tauri::AppHandle, queue: Arc<Mutex<Vec<QueuedCard>>>) {
                         mine
                     };
                     respond_json(req, json!({ "ok": true, "cards": cards }));
+                }
+                // CardMirror → flow (the plugin's "Nimbus: send to flow", Alt+Z):
+                // `{ items: [{ kind, text, source }] }` straight from CardMirror's
+                // `api.extractSelection()`. Token-gated like /pending. Handed to
+                // the main window, which writes it into the selected flow cell;
+                // nothing is stored here.
+                "/flow" => {
+                    if header(&req, "X-Bridge-Token") != Some(token.as_str()) {
+                        respond_json(req, json!({ "ok": false, "error": "unauthorized" }));
+                        continue;
+                    }
+                    let mut body = String::new();
+                    let _ = req.as_reader().take(1_000_000).read_to_string(&mut body);
+                    let items = serde_json::from_str::<serde_json::Value>(&body)
+                        .ok()
+                        .and_then(|v| v.get("items").cloned())
+                        .filter(|v| v.is_array());
+                    match items {
+                        Some(items) => {
+                            let _ = app.emit_to("main", "flow-lines", items);
+                            respond_json(req, json!({ "ok": true }));
+                        }
+                        None => respond_json(req, json!({ "ok": false, "error": "bad-request" })),
+                    }
                 }
                 _ => respond_json(req, json!({ "ok": false, "error": "not-found" })),
             }

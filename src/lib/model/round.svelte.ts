@@ -92,6 +92,9 @@ class RoundStore {
   /** Which surface was focused last - so the ribbon's text controls act on the
    *  flow grid or the speech doc, whichever you were just editing. */
   activeSurface = $state<"flow" | "doc">("flow");
+  /** Set for one tick while a doc action moves the flow cursor: the newly
+   *  active cell must not steal keyboard focus from the doc. Not reactive. */
+  holdFocus = false;
   /** Font size (pt) of the doc's current selection - shown in the ribbon while
    *  the doc is the active surface. Updated by SpeechDoc. */
   docSelSize = $state(11);
@@ -549,6 +552,46 @@ class RoundStore {
     }
     this.round.updatedAt = Date.now();
     this.scheduleSave();
+  }
+
+  /**
+   * Doc → flow (Alt+Z in the doc): write each line into the cursor's column,
+   * starting at the cursor and skipping cells that already hold something, so
+   * it never overwrites. Marks each as card/analytic, then parks the cursor on
+   * the next row so the next press carries on down. One undo step. Returns how
+   * many lines landed, or -1 when there's no flow cell to aim at.
+   */
+  linesToFlow(lines: { text: string; kind: "card" | "analytic" | null }[]): number {
+    const sheet = this.activeSheet;
+    const cur = this.cursor;
+    if (!this.round || !sheet || !cur) return -1;
+    const col = cur.col;
+    let r = cur.row;
+    let n = 0;
+    const empty = (row: number) => {
+      const c = sheet.rows[row]?.cells[col];
+      return !!c && !c.text?.trim() && !c.items?.length && !c.card && !c.cmNode;
+    };
+    this.runBatch(() => {
+      for (const line of lines) {
+        while (r < sheet.rows.length && !empty(r)) r++;
+        if (r >= sheet.rows.length) sheet.rows = [...sheet.rows, makeRow(this.nCols)];
+        const cell = sheet.rows[r].cells[col];
+        cell.text = line.text;
+        if (line.kind) (cell.marks ??= {}).evidence = line.kind;
+        r++;
+        n++;
+      }
+      // Always a row to land on next, inside the same undo step.
+      if (r >= sheet.rows.length) sheet.rows = [...sheet.rows, makeRow(this.nCols)];
+      this.round!.updatedAt = Date.now();
+    });
+    // Move the flow cursor WITHOUT the cell taking focus from the doc (see
+    // GridCell's focus effect). Cleared after the effects have run.
+    this.holdFocus = true;
+    this.cursor = { row: r, col };
+    setTimeout(() => (this.holdFocus = false), 0);
+    return n;
   }
 
   /** Run several mutations (e.g. a macro) as one undo step. */
@@ -1118,7 +1161,7 @@ class RoundStore {
     });
   }
 
-  toggleAnswerMark(ref: AnswerRef, mark: "dropped" | "starred"): void {
+  toggleAnswerMark(ref: AnswerRef, mark: "dropped" | "starred" | "impact"): void {
     this.editAnswer(ref, (a) => {
       const marks = (a.marks ??= {});
       marks[mark] = !marks[mark];
@@ -1326,7 +1369,7 @@ class RoundStore {
     this.cursor = { row, col: target };
   }
 
-  toggleMark(row: number, col: number, mark: "dropped" | "starred"): void {
+  toggleMark(row: number, col: number, mark: "dropped" | "starred" | "impact"): void {
     const sheet = this.activeSheet;
     const cell = sheet?.rows[row]?.cells[col];
     if (!cell) return;

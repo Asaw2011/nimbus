@@ -67,11 +67,12 @@ function sheetHtml(round: Round, sheet: Sheet): string {
           const classes = [
             cell.marks?.dropped ? "dropped" : "",
             cell.marks?.starred ? "starred" : "",
+            cell.marks?.impact ? "impact" : "",
           ]
             .filter(Boolean)
             .join(" ");
           const prefix = cell.ext ? "⟶ " : "";
-          const star = cell.marks?.starred ? " ★" : "";
+          const star = (cell.marks?.starred ? " ★" : "") + (cell.marks?.impact ? " !" : "");
           return `<td class="${classes}" style="color:${color}">${prefix}${esc(cell.text)}${star}</td>`;
         })
         .join("");

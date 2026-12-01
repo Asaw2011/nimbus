@@ -632,6 +632,12 @@
         const m = (c.marks ??= {});
         m.starred = !m.starred;
       });
+    } else if (matchesAny(e, km.markImpact)) {
+      e.preventDefault();
+      store.applyToSelection((c) => {
+        const m = (c.marks ??= {});
+        m.impact = !m.impact;
+      });
     } else if (matchesAny(e, km.markAnalytic)) {
       e.preventDefault();
       store.applyToSelection((c) => {
@@ -760,7 +766,7 @@
            Part of the sticky header row, so it pushes the flow down instead of
            covering anything, and can't be clipped at a window edge. -->
       <div class="ans-tip" role="note" style={viewW ? `width: ${viewW}px` : ""}>
-        <span><b>Answer numbers:</b> each answer you add gets the next number. <b>Click a number</b> to change it, or press <b>No number</b> for an overview (it keeps its own heading). <b>‹ ›</b> and <b>+</b> on the column header skip ahead or group.</span>
+        <span><b>Answer numbers:</b> each answer you add gets the next number. <b>Click a number</b> to group it with the one before or after, slide it up or down, or mark it <b>No number</b> for an overview.</span>
         <button onclick={() => { settings.answerNumbersTipSeen = true; settings.save(); }}>Got it</button>
       </div>
     {/if}
@@ -918,7 +924,7 @@
     padding: 0 3px;
     border: 1px solid currentColor;
     border-radius: 4px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0;
     line-height: 1.4;
@@ -934,7 +940,7 @@
     color: inherit;
     cursor: pointer;
     font: inherit;
-    padding: 0 3px;
+    padding: 0 5px;
     border-radius: 3px;
   }
   .ans-ctr button:hover {

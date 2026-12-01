@@ -308,6 +308,122 @@ class AnswerNumbers {
     return true;
   }
 
+  // ---- grouping by hand (the badge menu) ------------------------------------
+  // Partners found typing "2-3" into a 9px box too fiddly (Nov 2026). These
+  // are the same edits as one click each, worded by the numbers you see:
+  // "Group with 2AC 3", "Ungroup", and − / + to slide this answer and every
+  // one after it when an argument was skipped or missed. All by NUMBER, never
+  // by row, since partners flow in different shapes.
+
+  private sheetOf(round: Round, sheetId: string): Sheet | undefined {
+    return round.sheets.find((x) => x.id === sheetId);
+  }
+
+  /** Every numbered answer in the column whose span is one of `spans` → `to`. */
+  private respan(sheet: Sheet, col: number, spans: (Span | null)[], to: Span): void {
+    const keys = new Set(spans.filter(Boolean).map((s) => spanNo(s!)));
+    for (const r of sheet.rows) {
+      const c = r.cells[col];
+      const n = parseNo(c?.answerNo);
+      if (c && n && keys.has(spanNo(n))) c.answerNo = spanNo(to);
+    }
+  }
+
+  /** The answer (span) in the column that covers number `n`, if any. */
+  private covering(sheet: Sheet, col: number, n: number): Span | null {
+    for (const r of sheet.rows) {
+      const s = parseNo(r.cells[col]?.answerNo);
+      if (s && s.a <= n && s.b >= n) return s;
+    }
+    return null;
+  }
+
+  /** What the badge menu can offer for the answer at (row, col). */
+  neighbours(sheetId: string, row: number, col: number): { span: Span; above: number | null; below: number; canDown: boolean } | null {
+    const round = store.round;
+    const sheet = round && this.sheetOf(round, sheetId);
+    const span = parseNo(sheet?.rows[row]?.cells[col]?.answerNo);
+    if (!sheet || !span) return null;
+    // − slides this answer down a number: only into a number nobody has.
+    const canDown = span.a > 1 && !this.covering(sheet, col, span.a - 1);
+    return { span, above: span.a > 1 ? span.a - 1 : null, below: span.b + 1, canDown };
+  }
+
+  /** Group with the next number: "2" + "3" → both "2-3". If no answer has the
+   *  next number yet (you just realised this one covers it too) it simply
+   *  widens, and your next answer gets the number after. */
+  groupWithNext(sheetId: string, row: number, col: number): void {
+    store.mutate((round) => {
+      const sheet = this.sheetOf(round, sheetId);
+      const s = parseNo(sheet?.rows[row]?.cells[col]?.answerNo);
+      if (!sheet || !s) return;
+      const other = this.covering(sheet, col, s.b + 1);
+      this.respan(sheet, col, [s, other], { a: s.a, b: Math.max(s.b + 1, other?.b ?? 0) });
+    });
+  }
+
+  /** Group with the number before: "2" + "3" → both "2-3". */
+  groupWithAbove(sheetId: string, row: number, col: number): void {
+    store.mutate((round) => {
+      const sheet = this.sheetOf(round, sheetId);
+      const s = parseNo(sheet?.rows[row]?.cells[col]?.answerNo);
+      if (!sheet || !s || s.a <= 1) return;
+      const other = this.covering(sheet, col, s.a - 1);
+      this.respan(sheet, col, [s, other], { a: Math.min(s.a - 1, other?.a ?? Infinity), b: s.b });
+    });
+  }
+
+  /** Split a group back up: its cells, top to bottom, take a, a+1, ... (any
+   *  extra cards stay with the last number). */
+  ungroup(sheetId: string, row: number, col: number): void {
+    store.mutate((round) => {
+      const sheet = this.sheetOf(round, sheetId);
+      const s = parseNo(sheet?.rows[row]?.cells[col]?.answerNo);
+      if (!sheet || !s || s.a === s.b) return;
+      const key = spanNo(s);
+      let i = 0;
+      for (const r of sheet.rows) {
+        const c = r.cells[col];
+        if (c && c.answerNo === key) {
+          const n = Math.min(s.a + i++, s.b);
+          c.answerNo = spanNo({ a: n, b: n });
+        }
+      }
+    });
+  }
+
+  /** − / +: this answer AND every answer numbered after it move by one - the
+   *  fix when you skipped (or missed) an argument and everything after is off
+   *  by one. − only moves into a free number, so nothing merges by accident. */
+  shiftFrom(sheetId: string, row: number, col: number, by: 1 | -1): void {
+    store.mutate((round) => {
+      const sheet = this.sheetOf(round, sheetId);
+      const s = parseNo(sheet?.rows[row]?.cells[col]?.answerNo);
+      if (!sheet || !s) return;
+      if (by < 0 && (s.a <= 1 || this.covering(sheet, col, s.a - 1))) return;
+      for (const r of sheet.rows) {
+        const c = r.cells[col];
+        const n = parseNo(c?.answerNo);
+        if (c && n && n.a >= s.a) c.answerNo = spanNo({ a: n.a + by, b: n.b + by });
+      }
+    });
+  }
+
+  /** Select several answers and group them: all take one span covering them. */
+  groupRows(sheetId: string, rows: number[], col: number): boolean {
+    let ok = false;
+    store.mutate((round) => {
+      const sheet = this.sheetOf(round, sheetId);
+      if (!sheet) return;
+      const spans = rows.map((r) => parseNo(sheet.rows[r]?.cells[col]?.answerNo)).filter((s): s is Span => !!s);
+      if (spans.length < 2) return;
+      const to = { a: Math.min(...spans.map((s) => s.a)), b: Math.max(...spans.map((s) => s.b)) };
+      this.respan(sheet, col, spans, to);
+      ok = true;
+    });
+    return ok;
+  }
+
   /**
    * The column as answers, in send order. A cell without a number belongs to
    * the numbered answer above it (an extra card under your block); cells above

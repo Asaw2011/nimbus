@@ -110,6 +110,14 @@ export const HOWTOS: HowTo[] = [
     manual: "marks",
   },
   {
+    id: "impact",
+    title: "Flag an impact they keep extending",
+    words: "impact overview extend extending ! exclamation flag dropped weigh",
+    body: "The orange ! flags an impact the other team keeps extending, so you remember to answer it. It shows in the same strip as stars when you're on another page.",
+    keys: ["markImpact"],
+    manual: "marks",
+  },
+  {
     id: "evidence",
     title: "Mark a card or an analytic",
     words: "card evidence analytic analysis color ink green purple",
@@ -302,8 +310,9 @@ export const HOWTOS: HowTo[] = [
     body: "Turn on Answer numbers (Settings → Experimental) and your 2AC answers on case pages get the number of the 1NC argument they answer (1NC1, 1NC2…), your 2NC/1NR answers the 2AC's (2AC1, 2AC 2-3…). In LD it's the 1AR (by the NC) and the NR (by the 1AR); in PF the rebuttals. Each new answer takes the next number by itself. Sending the column puts the answers in number order, each under its number and a [xxx] line with what they said - even if you answered 2AC 2 before 2AC 1. Not for later speeches (1AR, 2NR, 2AR) or off-case 2ACs.",
     steps: [
       "Settings → Experimental → tick Answer numbers.",
-      "Answer in order - each answer gets the next number (shown on the cell; click it to change).",
-      "Out of order or grouped? Use ‹ › or + on the column's header before you answer.",
+      "Answer in order - each answer gets the next number (shown on the cell).",
+      "Grouped? Click the answer's number → Group with 2AC 3 (or the one before). Or select the answers and press the Group key.",
+      "Skipped one? Click the number → + moves it and every answer after it up one.",
       "An overview? Click its number and press No number - it keeps its own heading and goes first.",
       "Ctrl+` (left of 1) sends the column in number order.",
     ],
