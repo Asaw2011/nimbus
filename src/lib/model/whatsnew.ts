@@ -24,6 +24,13 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.1",
+    headline: "Convert in the Manage panel",
+    items: [
+      "Added a Convert button to the Manage panel, under Import speech doc - turn a .nimbus flow into Excel or an Excel flow into .nimbus without leaving your round.",
+    ],
+  },
+  {
     version: "1.8.0",
     headline: "Cleanup",
     items: [

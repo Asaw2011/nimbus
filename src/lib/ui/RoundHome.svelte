@@ -2,7 +2,7 @@
   import { store } from "../model/round.svelte";
   import { settings } from "../model/settings.svelte";
   import { sheetAccent } from "../model/types";
-  import { saveToFile, saveAs } from "../model/filedoc.svelte";
+  import { saveToFile, saveAs, convertFlowFile } from "../model/filedoc.svelte";
   // DOCX-IMPORT feature - to remove: delete this import + the marked section
   // below + the src/lib/docx folder, then `npm uninstall fflate`.
   import DocImport from "../docx/DocImport.svelte";
@@ -103,6 +103,20 @@
   }
 
   let exportStatus = $state("");
+
+  // Convert: pick any flow file and save it in the other format (.nimbus <->
+  // Excel). Same as Convert on the home screen; it doesn't touch this flow.
+  let converting = $state(false);
+  let convertStatus = $state("");
+  async function convert() {
+    converting = true;
+    convertStatus = "";
+    try {
+      convertStatus = await convertFlowFile();
+    } finally {
+      converting = false;
+    }
+  }
 
 
   // "AFF (school) wins 2–1" style summary from the ballots that have a vote.
@@ -220,6 +234,11 @@
       <!-- Just the button - no box, heading or blurb - at the foot of the page. -->
       <DocImport sample={showSample} />
       <!-- /DOCX-IMPORT -->
+      <button class="chip convert-btn" onclick={convert} disabled={converting}
+        title="Pick a flow file and save a copy in the other format - .nimbus to Excel, or Excel to .nimbus">
+        {converting ? "Converting…" : "⇄ Convert a flow (.nimbus ⇄ Excel)"}
+      </button>
+      {#if convertStatus}<p class="convert-status">{convertStatus}</p>{/if}
     </div>
   </div>
   </div>
@@ -310,8 +329,11 @@
     margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    align-items: flex-start;
+    gap: 12px;
   }
+  .convert-btn:disabled { opacity: 0.6; cursor: default; }
+  .convert-status { margin: 0; font-size: 12px; color: var(--text-dim); }
   .chip {
     background: var(--panel);
     border: 1px solid var(--border);
