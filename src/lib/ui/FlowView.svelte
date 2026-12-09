@@ -170,6 +170,11 @@
   function onNameBlur() {
     nameDraft = null;
     void renameFileToMatchTitle(store.round);
+    // The box widens while you type in it, which can push the bar down to
+    // tight/icons. Forget those measurements so the button names come back
+    // once it shrinks again (fitTopbar steps back down if they still don't fit).
+    needFull = needTight = needIcons = 0;
+    setTimeout(fitTopbar, 30);
   }
 
   let showPartner = $state(
@@ -2258,7 +2263,7 @@
   /* Looks like a field so it reads as renamable: outline, pencil, and the
      accent ring while editing. */
   .name-box {
-    display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+    display: inline-flex; align-items: center; gap: 5px; min-width: min-content;
     padding: 1px 3px 1px 9px; border: 1.5px solid color-mix(in srgb, var(--accent) 35%, var(--border));
     border-radius: 8px; background: var(--panel); color: var(--text-dim); cursor: text;
   }
@@ -2278,7 +2283,15 @@
   .name-box:focus-within { border-color: var(--accent); color: var(--accent); }
   .topbar.compact .name-box { padding-left: 5px; }
   .topbar.compact .round-name, .topbar.compact .name-sizer { font-size: 12px; padding-block: 0; }
-  .name-fit { display: inline-grid; min-width: 0; max-width: 34ch; flex-shrink: 1; }
+  /* ⚠ The name box needs a FLOOR. With min-width: 0 it was the only thing in
+     the bar that could shrink, so it soaked up every pixel of overflow - the
+     bar never measured as "over", topFit never stepped down to tight/icons,
+     and the name got crushed to one letter ("P.") while you typed in it
+     (Adam, Dec 2026: renaming only worked after turning on the compact bar).
+     With a floor the bar overflows instead, and topFit makes room. While
+     you're typing in it, it gets wider still so you can see the whole name. */
+  .name-fit { display: inline-grid; min-width: min(14ch, 30vw); max-width: 34ch; flex-shrink: 1; }
+  .name-box:focus-within .name-fit { min-width: min(26ch, 45vw); max-width: 48ch; }
   .name-fit > * { grid-area: 1 / 1; }
   .name-sizer {
     visibility: hidden; white-space: pre; overflow: hidden;

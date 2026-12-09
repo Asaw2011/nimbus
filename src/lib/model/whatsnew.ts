@@ -24,6 +24,13 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.2",
+    headline: "Easier renaming",
+    items: [
+      "Fixed the flow name box getting squeezed to one letter in the top bar, so you can see what you're typing when you name or rename a flow.",
+    ],
+  },
+  {
     version: "1.8.1",
     headline: "Convert in the Manage panel",
     items: [
