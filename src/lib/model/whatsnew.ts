@@ -28,6 +28,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     headline: "Easier renaming",
     items: [
       "Fixed the flow name box getting squeezed to one letter in the top bar, so you can see what you're typing when you name or rename a flow.",
+      "The rename button on the home screen is bigger and always visible, so it's easier to hit without opening the flow.",
     ],
   },
   {

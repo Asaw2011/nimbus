@@ -925,7 +925,7 @@
         {:else}
           <span class="rname">{flowTitle(file)}</span>
           <button class="rename-btn" title="Rename flow"
-            onclick={(e) => { e.stopPropagation(); startRename(file.path, flowTitle(file)); }}><Icon name="pencil" size="13" /></button>
+            onclick={(e) => { e.stopPropagation(); startRename(file.path, flowTitle(file)); }}><Icon name="pencil" size="16" /></button>
         {/if}
         {#if file.rel && file.rel.toLowerCase() !== FLOWS_SUB}
           <span class="rel-badge" title="In sub-folder: {file.rel}">{file.rel}</span>
@@ -1146,7 +1146,7 @@
             {:else}
               <span class="rname">{r.name}</span>
               <button class="rename-btn" title="Rename flow"
-                onclick={(e) => { e.stopPropagation(); startRename(r.id, r.name); }}><Icon name="pencil" size="13" /></button>
+                onclick={(e) => { e.stopPropagation(); startRename(r.id, r.name); }}><Icon name="pencil" size="16" /></button>
             {/if}
             <span class="row-sp"></span>
             <span class="rdate">{timeAgo(r.updatedAt)}</span>
@@ -1559,12 +1559,19 @@
   }
 
   .card-dragging { opacity: 0.4; }
+  /* A big target: a near miss lands on the row and opens the flow instead.
+     Always visible (dim), like the delete button. The negative margin keeps the
+     row its normal height, and ::after stretches the click area to the full
+     height of the row. */
   .rename-btn {
-    display: inline-flex; align-items: center;
-    background: none; border: none; color: var(--text-dim); cursor: pointer;
-    font-size: 12px; opacity: 0; padding: 0 2px;
+    position: relative; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; margin: -6px 0 -6px -4px; padding: 0;
+    background: none; border: none; border-radius: 8px;
+    color: var(--text-dim); cursor: pointer; opacity: 0.6;
   }
-  .rename-btn:hover { color: var(--accent); }
+  .rename-btn::after { content: ""; position: absolute; inset: -7px -4px; }
+  .rename-btn:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .rename-input {
     background: var(--bg); border: 1px solid var(--accent); color: var(--text);
     border-radius: 4px; padding: 4px 8px; font-size: 14px; font-weight: 700;
