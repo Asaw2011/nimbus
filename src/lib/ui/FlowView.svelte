@@ -17,7 +17,7 @@
   import SpeechDoc from "$lib/doc/SpeechDoc.svelte";
   import { docBridge } from "$lib/doc/docBridge.svelte";
   import { docsStore, setDocFlush } from "$lib/doc/docs.svelte";
-  import { tick, untrack } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
   import type { DocNode } from "$lib/docx/parse";
   import type { Cell, Sheet } from "../model/types";
   import { pinchZoom } from "$lib/util/pinch";
@@ -170,11 +170,9 @@
   function onNameBlur() {
     nameDraft = null;
     void renameFileToMatchTitle(store.round);
-    // The box widens while you type in it, which can push the bar down to
-    // tight/icons. Forget those measurements so the button names come back
-    // once it shrinks again (fitTopbar steps back down if they still don't fit).
-    needFull = needTight = needIcons = 0;
-    setTimeout(fitTopbar, 30);
+    // The box only claims its wide minimum while you type in it. A long name
+    // keeps the box the same width, so no resize fires - re-fit by hand.
+    scheduleTopFit();
   }
 
   let showPartner = $state(
@@ -291,52 +289,50 @@
   }
 
   let showDocSearch = $state(false);
-  // ---- top bar fit: words → tighter words → icons → second row, measured ----
-  // "tight" keeps every button's name but closes the gaps and drops the small
-  // "Send to" caption - on a ~1150px window that's what lets the names stay
-  // (Adam, 1.7.2: the names must show whenever they can).
-  // Widths the bar NEEDED in each mode, remembered when it overflowed, so it
-  // steps back up only once there's room again (no flip-flopping).
+  // ---- top bar fit: give up ONE thing at a time, measured ------------------
+  // Step 1 closes the gaps and drops the small "Send to" caption, step 2 drops
+  // the format / tournament, then the button names go one by one in the order
+  // below, and only if even the bare icons don't fit does the bar wrap.
+  // ⚠ Never drop the names all at once: the bar was once all-words or all-icons,
+  // so being 20px short on a 1280px screen cost every name and left half the
+  // bar empty (Adam, Dec 2026). Least useful name first - a gear or a clock
+  // reads without its word; "Partner · not connected" is the last to go.
+  const LABEL_ORDER = ["settings", "help", "timer", "manual", "quick", "bank", "rfd", "doc", "partner"] as const;
+  const FIRST_LABEL_STEP = 3;
+  const WRAP_STEP = FIRST_LABEL_STEP + LABEL_ORDER.length;
   let topbarEl = $state<HTMLDivElement | null>(null);
-  let topFit = $state<"full" | "tight" | "icons" | "wrap">("full");
-  let needFull = 0;
-  let needTight = 0;
-  let needIcons = 0;
+  let topStep = $state(0);
+  const noLabel = (b: (typeof LABEL_ORDER)[number]) =>
+    topStep >= FIRST_LABEL_STEP + LABEL_ORDER.indexOf(b);
+  /** Synchronous, always from the top: each step is applied and measured before
+   *  anything paints, so there is no flicker and nothing remembered to go stale. */
   function fitTopbar() {
     const el = topbarEl;
-    if (!el) return;
-    const room = el.clientWidth;
-    const over = el.scrollWidth > room + 1;
-    if (topFit === "full") {
-      if (over) { needFull = el.scrollWidth; topFit = "tight"; }
-    } else if (topFit === "tight") {
-      if (over) { needTight = el.scrollWidth; topFit = "icons"; }
-      else if (room >= needFull) topFit = "full";
-    } else if (topFit === "icons") {
-      if (over) { needIcons = el.scrollWidth; topFit = "wrap"; }
-      else if (room >= needFull) topFit = "full";
-      else if (room >= needTight) topFit = "tight";
-    } else {
-      if (room >= needFull) topFit = "full";
-      else if (room >= needTight) topFit = "tight";
-      else if (room >= needIcons) topFit = "icons";
+    if (!el || !el.clientWidth) return;
+    for (let n = 0; n <= WRAP_STEP; n++) {
+      flushSync(() => (topStep = n));
+      if (el.scrollWidth <= el.clientWidth + 1) return;
     }
+  }
+  // A timer, not requestAnimationFrame: rAF is paused while the window isn't
+  // drawing, and the bar must still be right the moment it is.
+  let topFitTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleTopFit() {
+    clearTimeout(topFitTimer);
+    topFitTimer = setTimeout(fitTopbar, 0);
   }
   $effect(() => {
     const el = topbarEl;
     if (!el) return;
-    // A timer, not requestAnimationFrame: rAF is paused while the window isn't
-    // drawing, and the bar must still be right the moment it is.
-    let raf = 0;
-    const kick = () => { clearTimeout(raf); raf = window.setTimeout(fitTopbar, 30); };
     // The bar itself (window / doc pane resizes) and every button in it (a
-    // label that appears, e.g. "Partner · not connected").
-    const ro = new ResizeObserver(kick);
+    // label that changes, e.g. "Partner · not connected").
+    const ro = new ResizeObserver(scheduleTopFit);
     const watch = () => { ro.disconnect(); ro.observe(el); for (const c of el.children) ro.observe(c); };
     watch();
-    const mo = new MutationObserver(() => { watch(); kick(); });
+    const mo = new MutationObserver(() => { watch(); scheduleTopFit(); });
     mo.observe(el, { childList: true });
-    return () => { clearTimeout(raf); ro.disconnect(); mo.disconnect(); };
+    void document.fonts?.ready.then(scheduleTopFit);
+    return () => { clearTimeout(topFitTimer); ro.disconnect(); mo.disconnect(); };
   });
 
   let docOpen = $state(false);
@@ -1759,7 +1755,7 @@
     ondragover={draggingTab ? trackDrag : undefined}
     ondrop={draggingTab ? dropTab : undefined}
   >
-    <div class="topbar" class:compact={settings.compactTopBar} class:tight={topFit === "tight"} class:icons={topFit === "icons" || topFit === "wrap"} class:wrap={topFit === "wrap"} bind:this={topbarEl}>
+    <div class="topbar" class:compact={settings.compactTopBar} class:tight={topStep >= 1} class:no-meta={topStep >= 2} class:wrap={topStep >= WRAP_STEP} bind:this={topbarEl}>
       <button class="back" onclick={onexit} title="Back to rounds">←</button>
       <!-- The flow's name, edited right here - shown in the compact top bar too,
            since this is the only place a flow is named. On commit (blur /
@@ -1780,6 +1776,7 @@
           aria-label="Flow name"
           placeholder="Name this flow…"
           oninput={(e) => onNameInput(e.currentTarget.value)}
+          onfocus={scheduleTopFit}
           onblur={onNameBlur}
           onkeydown={(e) => { if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }}
         />
@@ -1811,8 +1808,8 @@
         onclick={() => { settings.compactTopBar = !settings.compactTopBar; settings.save(); }}
         title={settings.compactTopBar ? "Full top bar" : "Compact top bar"}
       ><Icon name={settings.compactTopBar ? "maximize" : "minimize"} /></button>
-      <button class="icon-btn" data-tour="doc" class:active={docOpen} onclick={toggleDocPane} title="Speech doc ({combosLabel(km.toggleDoc, mac)})"><Icon name="doc" /><span class="btn-lbl">Speech doc</span></button>
-      <button class="icon-btn" class:active={showQuickCards} onclick={() => (showQuickCards = !showQuickCards)} title="Quick cards"><Icon name="layers" /><span class="btn-lbl">Quick cards</span></button>
+      <button class="icon-btn" data-tour="doc" class:active={docOpen} onclick={toggleDocPane} title="Speech doc ({combosLabel(km.toggleDoc, mac)})"><Icon name="doc" /><span class="btn-lbl" class:off={noLabel("doc")}>Speech doc</span></button>
+      <button class="icon-btn" class:active={showQuickCards} onclick={() => (showQuickCards = !showQuickCards)} title="Quick cards"><Icon name="layers" /><span class="btn-lbl" class:off={noLabel("quick")}>Quick cards</span></button>
       <div class="send-to" title="Where sent cards go">
         <span class="send-to-label">Send to</span>
         <button
@@ -1851,9 +1848,9 @@
           </select>
         {/if}
       </div>
-      <button class="icon-btn" class:active={showRfd} onclick={() => (showRfd ? (showRfd = false) : openRfd())} title="RFD"><Icon name="pencil" /><span class="btn-lbl">RFD</span></button>
-      <button class="icon-btn" class:active={showTimer || timerPop.open} onclick={() => { if (timerPop.open) void timerPop.focus(); else showTimer = !showTimer; }} title="Timer ({combosLabel(km.toggleTimer, mac)})"><Icon name="clock" /><span class="btn-lbl">Timer</span></button>
-      <button class="icon-btn" class:active={showBank} onclick={() => (showBank = !showBank)} title="Argument bank"><Icon name="archive" /><span class="btn-lbl">Arguments</span></button>
+      <button class="icon-btn" class:active={showRfd} onclick={() => (showRfd ? (showRfd = false) : openRfd())} title="RFD"><Icon name="pencil" /><span class="btn-lbl" class:off={noLabel("rfd")}>RFD</span></button>
+      <button class="icon-btn" class:active={showTimer || timerPop.open} onclick={() => { if (timerPop.open) void timerPop.focus(); else showTimer = !showTimer; }} title="Timer ({combosLabel(km.toggleTimer, mac)})"><Icon name="clock" /><span class="btn-lbl" class:off={noLabel("timer")}>Timer</span></button>
+      <button class="icon-btn" class:active={showBank} onclick={() => (showBank = !showBank)} title="Argument bank"><Icon name="archive" /><span class="btn-lbl" class:off={noLabel("bank")}>Arguments</span></button>
       <!-- ⚠ THREE states, not two. This used to be `connected ? live : idle`,
            so a session that had dropped looked EXACTLY like no session at all -
            same icon, same label, same colour. Mid-round that is the one thing
@@ -1887,7 +1884,7 @@
           : isPartnerFlow
             ? "Not connected (click to start or join)"
             : "Partner flow"}
-      ><Icon name={partnerState === "ok" || partnerState === "away" || partnerState === "asleep" ? "users" : partnerState === "lag" ? "alert" : "user"} /><span class="btn-lbl"
+      ><Icon name={partnerState === "ok" || partnerState === "away" || partnerState === "asleep" ? "users" : partnerState === "lag" ? "alert" : "user"} /><span class="btn-lbl" class:off={noLabel("partner")}
         >{partnerState === "ok"
           ? "Partner · live"
           : partnerState === "lag"
@@ -1910,9 +1907,9 @@
                     ? "Partner · offline"
                     : "Partner · reconnecting"}</span
       ></button>
-      <button class="icon-btn" onclick={() => (showManual = true)} title="Manual"><Icon name="book" /><span class="btn-lbl">Manual</span></button>
-      <button class="icon-btn" data-tour="settings" onclick={() => (showSettings = true)} title="Settings ({combosLabel(km.openSettings, mac)})"><Icon name="settings" /><span class="btn-lbl">Settings</span></button>
-      <button class="icon-btn" data-tour="help" class:active={showHelp} onclick={() => (showHelp = !showHelp)} title="Help and shortcuts ({combosLabel(km.toggleHelp, mac)})">?<span class="btn-lbl">How do I…</span></button>
+      <button class="icon-btn" onclick={() => (showManual = true)} title="Manual"><Icon name="book" /><span class="btn-lbl" class:off={noLabel("manual")}>Manual</span></button>
+      <button class="icon-btn" data-tour="settings" onclick={() => (showSettings = true)} title="Settings ({combosLabel(km.openSettings, mac)})"><Icon name="settings" /><span class="btn-lbl" class:off={noLabel("settings")}>Settings</span></button>
+      <button class="icon-btn" data-tour="help" class:active={showHelp} onclick={() => (showHelp = !showHelp)} title="Help and shortcuts ({combosLabel(km.toggleHelp, mac)})">?<span class="btn-lbl" class:off={noLabel("help")}>How do I…</span></button>
     </div>
 
     {#if settings.tabsPosition === "top"}{@render tabs()}{/if}
@@ -2199,13 +2196,14 @@
     background: var(--bg);
   }
   /* ⚠ Never clips (Adam): on a smaller or scaled screen "How do I…" ran off
-     the right edge. `topFit` (FlowView script) keeps the words while they
-     fit, drops to icons only when they don't, and wraps only if even the
-     icons don't fit. Measured, not a fixed width - a fixed breakpoint hid the
-     words on screens that had room for them. */
+     the right edge. `topStep` (FlowView script) gives up one thing at a time
+     and stops as soon as the bar fits; it wraps only if even the icons don't.
+     Measured, not a fixed width - a fixed breakpoint hid the words on screens
+     that had room for them. */
   .topbar.tight { column-gap: 5px; }
   .topbar.tight .send-to-label { display: none; }
-  .topbar.icons .btn-lbl, .topbar.icons .send-to-label { display: none; }
+  .topbar.no-meta .meta { display: none; }
+  .btn-lbl.off { display: none; }
   .topbar.wrap { flex-wrap: wrap; }
   /* Compact: no round-name/meta, tighter padding + smaller controls, so the
      bar shrinks to just the buttons and gives the flow more vertical room. */
@@ -2285,10 +2283,10 @@
   .topbar.compact .round-name, .topbar.compact .name-sizer { font-size: 12px; padding-block: 0; }
   /* ⚠ The name box needs a FLOOR. With min-width: 0 it was the only thing in
      the bar that could shrink, so it soaked up every pixel of overflow - the
-     bar never measured as "over", topFit never stepped down to tight/icons,
+     bar never measured as "over", the button names never made room for it,
      and the name got crushed to one letter ("P.") while you typed in it
      (Adam, Dec 2026: renaming only worked after turning on the compact bar).
-     With a floor the bar overflows instead, and topFit makes room. While
+     With a floor the bar overflows instead, and topStep makes room. While
      you're typing in it, it gets wider still so you can see the whole name. */
   .name-fit { display: inline-grid; min-width: min(14ch, 30vw); max-width: 34ch; flex-shrink: 1; }
   .name-box:focus-within .name-fit { min-width: min(26ch, 45vw); max-width: 48ch; }
@@ -2389,8 +2387,8 @@
     line-height: 1;
     white-space: nowrap;
   }
-  /* No label (the compact toggle): stays a circle at both sizes. */
-  .icon-btn:not(:has(.btn-lbl)) {
+  /* No label (the compact toggle, or a name that gave way): a circle. */
+  .icon-btn:not(:has(.btn-lbl:not(.off))) {
     width: 24px;
     padding: 0;
     border-radius: 50%;
@@ -2852,16 +2850,5 @@
     padding: 6px;
     cursor: pointer;
     font-weight: 600;
-  }
-
-  /* Icons-only top bar: round 24px buttons. Decided by `topFit` (measured -
-     the words show whenever they fit), NOT a window width. A fixed
-     @media (max-width: 1200px) used to live here and hid the words on every
-     window under 1200px even with room to spare (Adam, 1.7.2). Do not bring a
-     width breakpoint back. */
-  .topbar.icons .icon-btn {
-    width: 24px;
-    padding: 0;
-    border-radius: 50%;
   }
 </style>

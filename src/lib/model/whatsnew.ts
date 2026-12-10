@@ -24,6 +24,13 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.3",
+    headline: "Top bar fits your screen",
+    items: [
+      "The top bar now fits itself to your window. Button names only shorten to icons when there's no room, one at a time, instead of all at once.",
+    ],
+  },
+  {
     version: "1.8.2",
     headline: "Easier renaming",
     items: [
