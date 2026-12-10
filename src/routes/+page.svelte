@@ -30,6 +30,7 @@
   import { APP_VERSION, checkMinimumVersion, type VersionBlock } from "$lib/model/minversion";
   import { startTelemetry } from "$lib/telemetry/telemetry";
   import { startDiagnostics } from "$lib/model/diagnostics";
+  import { setFreezeContext } from "$lib/model/freezewatch";
 
   // Pop-out window mode: render ONLY the speech-doc editor.
   const isDocWindow =
@@ -181,6 +182,18 @@
     const teardownAutosave = setupAutosave();
     // Local crash/freeze log, kept across launches (diagnostics.ts). Never sent;
     // Settings → Backup & privacy → Copy diagnostics is the only way out.
+    // Sizes only (never a name or any text), for the local log beside a freeze.
+    setFreezeContext(() => {
+      const r = store.round;
+      if (!r || !inFlowView) return "home screen";
+      let cells = 0;
+      let chars = 0;
+      for (const s of r.sheets) for (const row of s.rows) for (const c of row.cells) {
+        if (c.text || c.items?.length) cells++;
+        chars += c.text?.length ?? 0;
+      }
+      return `flow: ${r.sheets.length} pages, ${cells} filled cells, ${Math.round(chars / 1000)}k characters`;
+    });
     startDiagnostics();
     // Anonymous usage counts (Settings → Privacy). Main window only; never
     // flow content - see src/lib/telemetry/events.ts.

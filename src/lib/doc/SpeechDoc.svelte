@@ -20,6 +20,7 @@
   import { history, undo, redo } from "prosemirror-history";
   import { Fragment, Slice, type Node as PMNode } from "prosemirror-model";
   import type { DocNode, DocRun } from "$lib/docx/parse";
+  import { doing, mark as markJob } from "$lib/model/activity";
   import { cardmirrorSchema as schema, nodesFromDocNode } from "$lib/cardmirror/adapter";
   import { readModePlugin, readModeKey } from "./readMode";
   import { searchPlugin, searchKey } from "./docSearch";
@@ -167,7 +168,7 @@
   let outlineTimer: ReturnType<typeof setTimeout> | null = null;
   function scheduleOutline() {
     if (outlineTimer) clearTimeout(outlineTimer);
-    outlineTimer = setTimeout(rebuildOutline, 200);
+    outlineTimer = setTimeout(() => doing("speech_doc", rebuildOutline), 200);
   }
 
   function rebuildOutline() {
@@ -301,7 +302,7 @@
   function buildState(json: unknown): EditorState {
     const doc = json
       ? (() => {
-          try { return schema.nodeFromJSON(json); } catch { return undefined; }
+          try { return doing("speech_doc", () => schema.nodeFromJSON(json)); } catch { return undefined; }
         })()
       : undefined;
     return EditorState.create({
@@ -360,6 +361,7 @@
     currentDocId = docId;
     if (docId) cacheState(docId, state);
 
+    markJob("speech_doc"); // drawing the doc
     view = new EditorView(mountEl, {
       state,
       // All doc shortcuts route through settings.keymap (configurable in
@@ -396,7 +398,8 @@
       },
       dispatchTransaction(tr: Transaction) {
         if (!view) return;
-        view.updateState(view.state.apply(tr));
+        const v = view;
+        doing("speech_doc", () => v.updateState(v.state.apply(tr)));
         // Bump so toolbar active-states (which read view.state) re-render as the
         // cursor/selection moves.
         selTick++;
@@ -426,7 +429,8 @@
     const next = (id && stateCache.get(id)) || buildState(initialDoc);
     currentDocId = id;
     if (id) cacheState(id, next);
-    view.updateState(next);
+    const v = view;
+    doing("speech_doc", () => v.updateState(next));
     rebuildOutline();
     // Switching tabs is opening a document too - and the collapsed set is keyed
     // by position, so carrying the previous doc's over would be meaningless.
@@ -444,7 +448,7 @@
 
   /** Serialise the current document to JSON (for pop-out handoff / persistence). */
   export function getDocJSON(): unknown {
-    return view?.state.doc.toJSON() ?? null;
+    return doing("speech_doc", () => view?.state.doc.toJSON() ?? null);
   }
 
   /** Label of a top-level node (tag/analytic heading text, else its own text). */

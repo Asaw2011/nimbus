@@ -12,7 +12,7 @@
 
 import { settings } from "../model/settings.svelte";
 import { APP_VERSION } from "../model/minversion";
-import { onDiag } from "../model/diagnostics";
+import { onDiag, onFreeze } from "../model/diagnostics";
 import { cleanProps, propsKey, type Batch, type EventName, type EventProps, type Os, type Tally } from "./events";
 
 const STATS_URL = "https://stats.nimbusdebate.com";
@@ -162,11 +162,13 @@ export function startTelemetry(): void {
     setTimeout(() => void flush(), FIRST_FLUSH_MS);
     setInterval(() => void flush(), FLUSH_MS);
     globalThis.addEventListener?.("pagehide", () => void flush(true));
-    // Health counts: just the kind ("stall" / "slow_disk" / "error"), never the
-    // message - the local log keeps the detail and is never sent.
+    // Health counts: just the kind ("slow_disk" / "error"), never the message -
+    // the local log keeps the detail and is never sent.
     onDiag((kind) => {
-      if (kind === "stall" || kind === "slow_disk" || kind === "error") track("health", { what: kind });
+      if (kind === "slow_disk" || kind === "error") track("health", { what: kind });
     });
+    // Freezes: three fixed words (how long, doing what, how sure).
+    onFreeze((f) => track("freeze", { lasted: f.lasted, doing: f.doing, sure: f.sure }));
     // Partner-sync transport counts (realtime.ts fires these; cleanProps drops
     // any word that isn't on the list).
     globalThis.addEventListener?.("nimbus:sync", (e) => {

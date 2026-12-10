@@ -3,6 +3,7 @@
 // this module owns the in-memory cache and the fuzzy scoring logic.
 
 import { invoke } from "$lib/model/ipc";
+import { doing } from "$lib/model/activity";
 import { loadBlob, loadBlobCached, saveBlob } from "$lib/model/blobs";
 import { settings } from "$lib/model/settings.svelte";
 import { applyMarks, type MarkedFile } from "./file-marks";
@@ -142,7 +143,8 @@ class FileIndexStore {
     this.error = "";
 
     try {
-      const files = byUniquePath(await invoke<LibFile[]>("scan_library_roots", { roots }));
+      const found = await invoke<LibFile[]>("scan_library_roots", { roots });
+      const files = doing("library_scan", () => byUniquePath(found));
       this.scanDone = true;
       // ⚠ Speed: this runs on EVERY window focus (each alt-tab back from the
       // doc). An unchanged library used to still replace the list - re-running
@@ -186,6 +188,10 @@ class FileIndexStore {
 
   /** Search files by name. Returns up to `limit` results sorted by score then recency. */
   search(query: string, limit = 200): LibFile[] {
+    return doing("library_search", () => this.find(query, limit));
+  }
+
+  private find(query: string, limit: number): LibFile[] {
     const raw = query.trim();
     if (!raw) {
       return this.files.slice(0, limit);

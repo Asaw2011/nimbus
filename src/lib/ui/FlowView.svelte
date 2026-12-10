@@ -37,6 +37,7 @@
   import { cmItemsToLines } from "$lib/model/flowLines";
   import { formatOf, pageNames } from "$lib/model/turns";
   import { track, feature } from "$lib/telemetry/telemetry";
+  import { mark } from "$lib/model/activity";
   import { renameFileToMatchTitle } from "$lib/model/filedoc.svelte";
 
   let { onexit }: { onexit: () => void } = $props();
@@ -244,6 +245,16 @@
     if (untrack(() => settings.timerFormat) === f) return;
     settings.timerFormat = f;
     settings.save();
+  });
+
+  // For the freeze log: changing pages draws a whole page at once.
+  // (The first page of a flow just opened is "opening_flow", set in loadRound.)
+  let pageSeen = "";
+  $effect.pre(() => {
+    const round = store.round?.id ?? "";
+    const page = round + "|" + (store.activeSheetId ?? "");
+    if (pageSeen.startsWith(round + "|") && page !== pageSeen) mark("switching_page");
+    pageSeen = page;
   });
 
   // Anonymous usage counts: a flow was opened (format + solo/partner only) and,
@@ -1134,6 +1145,7 @@
     // Falcon serves the same bridge with the same answers, so it takes this
     // exact path; only the name in the messages and its consent step differ.
     const ed = editorFor(settings.docTarget);
+    if (ops.length) mark("send_to_doc");
     // usage count: which editor only, never what was sent
     if (ops.length) track("send", { to: !ed ? "builtin" : ed.id === "falcon" ? "falcon" : "cardmirror" });
     if (ed && ops.length) {

@@ -18,6 +18,7 @@ import { baseAbbr, sideTurn, turnOfCol, turnsOf, type Turn } from "$lib/model/tu
 import { parseSpeechDoc } from "$lib/docx/cmir";
 import { cmDocFromBytes, extractCMNodes, type CMDoc } from "$lib/docx/cmExact";
 import { loadBlob, saveBlob } from "$lib/model/blobs";
+import { doing } from "$lib/model/activity";
 import { store } from "$lib/model/round.svelte";
 import { fileIndex } from "$lib/search/file-index.svelte";
 import type { Cell, Round, Sheet, Side, Speech } from "$lib/model/types";
@@ -382,11 +383,13 @@ class SmartKit {
 
   private ingest(key: string, buf: ArrayBuffer): void {
     try {
-      const { nodes } = parseSpeechDoc(buf);
-      this.setParsed(key, {
-        roots: nodes,
-        blocks: indexBlocks(key, nodes),
-        firstHeading: nodes[0]?.text ?? "",
+      doing("smart_files", () => {
+        const { nodes } = parseSpeechDoc(buf);
+        this.setParsed(key, {
+          roots: nodes,
+          blocks: indexBlocks(key, nodes),
+          firstHeading: nodes[0]?.text ?? "",
+        });
       });
     } catch (e) {
       this.fail(key, e);
@@ -412,7 +415,7 @@ class SmartKit {
       if (f.key.startsWith("copy:")) {
         const b64 = await loadBlob<string>(copyBlobName(f.key));
         if (!b64) throw new Error("The saved copy is gone - drop the file again");
-        this.ingest(f.key, fromBase64(b64));
+        this.ingest(f.key, doing("smart_files", () => fromBase64(b64)));
         return;
       }
       const { invoke } = await import("$lib/model/ipc");
@@ -517,7 +520,7 @@ class SmartKit {
       if (key.startsWith("copy:")) {
         const b64 = await loadBlob<string>(copyBlobName(key));
         if (!b64) return null;
-        buf = fromBase64(b64);
+        buf = doing("smart_files", () => fromBase64(b64));
       } else {
         const { invoke } = await import("$lib/model/ipc");
         buf = new Uint8Array(await invoke<number[]>("read_binary_file", { path: key })).buffer;

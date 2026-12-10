@@ -4,6 +4,7 @@
 import type { Round, RoundMeta } from "./types";
 import { migrateLegacyRound } from "./round.svelte";
 import { invoke as ipcInvoke } from "./ipc";
+import { doing } from "./activity";
 
 const LS_PREFIX = "debate-flow:round:";
 
@@ -17,7 +18,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 }
 
 export async function saveRound(round: Round): Promise<void> {
-  await saveRoundJson(round.id, JSON.stringify(round));
+  await saveRoundJson(round.id, doing("saving", () => JSON.stringify(round)));
 }
 
 /** Write an already-serialized round. The hot autosave path uses this so the
@@ -34,9 +35,8 @@ export async function saveRoundJson(id: string, json: string): Promise<void> {
 export async function loadRound(id: string): Promise<Round | null> {
   if (inTauri()) {
     try {
-      return migrateLegacyRound(
-        JSON.parse(await invoke<string>("load_round", { id })),
-      );
+      const raw = await invoke<string>("load_round", { id });
+      return doing("opening_flow", () => migrateLegacyRound(JSON.parse(raw)));
     } catch {
       return null;
     }

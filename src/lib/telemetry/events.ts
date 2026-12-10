@@ -9,6 +9,20 @@
 // no free-text field anywhere, and adding one is forbidden. A new event or
 // value = edit this file (both sides pick it up) and say what it reveals.
 
+/** What Nimbus itself was busy with when it froze (model/activity.ts). */
+export const FREEZE_JOBS = [
+  "opening_flow", "switching_page", "saving", "undo", "excel", "doc_import",
+  "smart_files", "smart_suggest", "library_scan", "library_index", "library_search",
+  "speech_doc", "send_to_doc", "partner_sync", "home_screen", "reading_file",
+] as const;
+/** No job known: the kind of thing you last did (never which key, or what was
+ *  pasted) - or that Nimbus was starting, or the computer had just woken up. */
+export const FREEZE_INPUTS = [
+  "typing", "clicking", "pasting", "dropping", "scrolling", "starting", "waking", "nothing",
+] as const;
+export type FreezeJob = (typeof FREEZE_JOBS)[number];
+export type FreezeInput = (typeof FREEZE_INPUTS)[number];
+
 export const EVENTS = {
   /** Nimbus started (one per launch, main window). */
   app_open: {},
@@ -27,9 +41,19 @@ export const EVENTS = {
   send: { to: ["builtin", "cardmirror", "falcon"] },
   /** Partner-sync transport health (counts, to see how often the relay fails). */
   sync: { what: ["relay", "supabase", "moved_to_supabase", "relay_drop", "refused"] },
-  /** App health (1.7.7): the app was blocked for seconds, a file operation took
-   *  10s+, or an error was caught. The word only - never the message or where. */
+  /** App health (1.7.7): a file operation took 10s+, or an error was caught. The
+   *  word only - never the message or where. "stall" is the OLD freeze count: it
+   *  counted laptops going to sleep, so builds with `freeze` don't send it. */
   health: { what: ["stall", "slow_disk", "error"] },
+  /** A real freeze (sleep doesn't count): how long, what Nimbus was doing, and
+   *  whether that job was running for most of it ("yes") or it's the best guess
+   *  ("no"). "never" = it didn't come back and Nimbus was closed. Reveals which
+   *  part of the app was busy - nothing about what was in it. */
+  freeze: {
+    lasted: ["2-4s", "4-10s", "10-30s", "30s+", "never"],
+    doing: [...FREEZE_JOBS, ...FREEZE_INPUTS],
+    sure: ["yes", "no"],
+  },
   /** Settings that shape the app, sampled once per launch. */
   setup: {
     toolbar: ["traditional", "simple", "retro", "other"],

@@ -8,6 +8,7 @@ import { loadRound, saveRound } from "./persist";
 import { settings } from "./settings.svelte";
 import { safeFileName } from "./tournaments.svelte";
 import { invoke as ipcInvoke } from "./ipc";
+import { doing } from "./activity";
 
 function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -24,7 +25,7 @@ let sigRoundId = "";
 
 function sig(round: Round): string {
   const { filePath, updatedAt, ...rest } = round;
-  return JSON.stringify(rest);
+  return doing("saving", () => JSON.stringify(rest));
 }
 
 /** Call when a round is opened/created so dirty state starts clean-ish. */
@@ -106,10 +107,10 @@ async function writeTo(round: Round, rawPath: string): Promise<boolean> {
   store.mutate((r) => {
     r.filePath = path;
   });
-  const toWrite = { ...($state.snapshot(round) as Round), filePath: path };
+  const toWrite = { ...doing("saving", () => $state.snapshot(round) as Round), filePath: path };
   if (path.toLowerCase().endsWith(".xlsx")) {
     const { roundToXlsx } = await import("../xlsx/xlsx");
-    const bytes = roundToXlsx(toWrite);
+    const bytes = doing("excel", () => roundToXlsx(toWrite));
     await invoke("write_binary_file", { path, bytes: Array.from(bytes) });
   } else {
     await invoke("write_text_file", {
@@ -151,10 +152,10 @@ export async function autosaveToFile(round: Round | null): Promise<boolean> {
   if (renamed) return true; // it wrote the content at the new path already
   const path = round.filePath;
   try {
-    const snap = { ...($state.snapshot(round) as Round), filePath: path };
+    const snap = { ...doing("saving", () => $state.snapshot(round) as Round), filePath: path };
     if (path.toLowerCase().endsWith(".xlsx")) {
       const { roundToXlsx } = await import("../xlsx/xlsx");
-      await invoke("write_binary_file", { path, bytes: Array.from(roundToXlsx(snap)) });
+      await invoke("write_binary_file", { path, bytes: doing("excel", () => Array.from(roundToXlsx(snap))) });
     } else {
       await invoke("write_text_file", {
         path,
@@ -208,10 +209,10 @@ export async function renameFileToMatchTitle(round: Round | null): Promise<strin
     ) {
       return null;
     }
-    const snap = { ...($state.snapshot(round) as Round), filePath: newPath };
+    const snap = { ...doing("saving", () => $state.snapshot(round) as Round), filePath: newPath };
     if (newPath.toLowerCase().endsWith(".xlsx")) {
       const { roundToXlsx } = await import("../xlsx/xlsx");
-      await invoke("write_binary_file", { path: newPath, bytes: Array.from(roundToXlsx(snap)) });
+      await invoke("write_binary_file", { path: newPath, bytes: doing("excel", () => Array.from(roundToXlsx(snap))) });
     } else {
       await invoke("write_text_file", { path: newPath, contents: JSON.stringify(snap, null, 2) });
     }
@@ -257,7 +258,7 @@ async function readAnyFlow(path: string): Promise<Round> {
   if (path.toLowerCase().endsWith(".xlsx")) {
     const arr = await invoke<number[]>("read_binary_file", { path });
     const { xlsxToRound } = await import("../xlsx/xlsx");
-    return xlsxToRound(new Uint8Array(arr));
+    return doing("excel", () => xlsxToRound(new Uint8Array(arr)));
   }
   const text = await invoke<string>("read_text_file", { path });
   return JSON.parse(text) as Round;
@@ -267,7 +268,7 @@ async function writeFlowTo(round: Round, path: string): Promise<void> {
   const toWrite = { ...round, filePath: path };
   if (path.toLowerCase().endsWith(".xlsx")) {
     const { roundToXlsx } = await import("../xlsx/xlsx");
-    await invoke("write_binary_file", { path, bytes: Array.from(roundToXlsx(toWrite)) });
+    await invoke("write_binary_file", { path, bytes: doing("excel", () => Array.from(roundToXlsx(toWrite))) });
   } else {
     await invoke("write_text_file", {
       path,
@@ -332,10 +333,10 @@ export async function openPath(path: string): Promise<Round | null> {
     if (path.toLowerCase().endsWith(".xlsx")) {
       const arr = await invoke<number[]>("read_binary_file", { path });
       const { xlsxToRound } = await import("../xlsx/xlsx");
-      round = xlsxToRound(new Uint8Array(arr));
+      round = doing("excel", () => xlsxToRound(new Uint8Array(arr)));
     } else {
       const text = await invoke<string>("read_text_file", { path });
-      round = JSON.parse(text) as Round;
+      round = doing("opening_flow", () => JSON.parse(text) as Round);
     }
     round.filePath = path;
 

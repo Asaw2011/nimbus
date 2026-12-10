@@ -6,6 +6,7 @@ import type { ArgRef, Cell, CellItem, Round, Sheet, Side, Speech, SpeechTemplate
 import { INITIAL_ROWS, defaultStartCol, makeRow, makeSheet, pfContentionCols, uid } from "./types";
 import { saveRoundJson } from "./persist";
 import { settings } from "./settings.svelte";
+import { doing, mark } from "./activity";
 
 const HISTORY_LIMIT = 300;
 const SAVE_DEBOUNCE_MS = 400;
@@ -332,6 +333,7 @@ class RoundStore {
   }
 
   loadRound(round: Round): void {
+    mark("opening_flow"); // drawing it comes next
     this.onFirstEdit = null;
     this.round = round;
     this.activeSheetId = round.sheets[0]?.id ?? null;
@@ -644,7 +646,8 @@ class RoundStore {
 
   /** Put a history entry back, re-attaching the bank it was taken with. */
   private restoreSnapshot(e: HistoryEntry): void {
-    const round = JSON.parse(e.round) as Round;
+    mark("undo"); // the whole flow redraws from the restored copy
+    const round = doing("undo", () => JSON.parse(e.round) as Round);
     if (e.bank) round.cards = JSON.parse(e.bank) as ArgRef[];
     // A restored bank is a brand-new array, so the next snapshot must
     // re-serialize rather than reuse the string cached against the old one.
@@ -680,7 +683,7 @@ class RoundStore {
     if (!this.round) return;
     // Blank trailing rows are regenerated on demand, so keeping them in
     // history snapshots of a scrolled-around round is pure memory cost.
-    const e = this.historySnapshot();
+    const e = doing("undo", () => this.historySnapshot());
     this.undoStack.push(e);
     this.historyChars += e.round.length;
     for (const r of this.redoStack) this.historyChars -= r.round.length;
@@ -802,7 +805,8 @@ class RoundStore {
     const { id } = this.round;
     // Serialize BEFORE clearing `dirty` and before awaiting, so an edit that
     // lands mid-write re-dirties and gets its own flush.
-    const json = JSON.stringify(trimPadding(this.round));
+    const r = this.round;
+    const json = doing("saving", () => JSON.stringify(trimPadding(r)));
     this.dirty = false;
     await saveRoundJson(id, json);
   }

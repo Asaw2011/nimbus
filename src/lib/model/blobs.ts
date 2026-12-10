@@ -4,6 +4,7 @@
 // must survive webview storage wipes, app updates, and reinstalls.
 
 import { invoke as ipcInvoke } from "./ipc";
+import { doing } from "./activity";
 
 const LS_PREFIX = "debate-flow:blob:";
 
@@ -34,7 +35,7 @@ const LS_MAX_CHARS = 128 * 1024;
  * an in-flight IPC write. Every other caller can keep ignoring the result.
  */
 export function saveBlob(name: string, value: unknown): Promise<void> {
-  const json = JSON.stringify(value);
+  const json = doing("saving", () => JSON.stringify(value));
   // Outside Tauri localStorage is the ONLY store, so it always gets the write.
   if (!inTauri() || json.length <= LS_MAX_CHARS) {
     try {
@@ -62,7 +63,8 @@ export function saveBlob(name: string, value: unknown): Promise<void> {
 export async function loadBlob<T>(name: string): Promise<T | null> {
   if (inTauri()) {
     try {
-      return JSON.parse(await invoke<string>("load_blob", { name })) as T;
+      const raw = await invoke<string>("load_blob", { name });
+      return doing("reading_file", () => JSON.parse(raw) as T);
     } catch {
       // not on disk yet - fall through to localStorage + migrate
     }

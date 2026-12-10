@@ -8,6 +8,7 @@
   import { parseDocx, flowLines, flowRows, guessTargetSheet, positionSections, sectionTitles, cleanSectionTitle, collectArguments, type ParsedDoc, type DocNode } from "./parse";
   import { store } from "../model/round.svelte";
   import { feature } from "../telemetry/telemetry";
+  import { doing, mark } from "../model/activity";
   import { settings } from "../model/settings.svelte";
   import { INITIAL_ROWS, makeSheet, makeRow, type Cell } from "../model/types";
 
@@ -178,12 +179,13 @@
     fileName = name;
     status = "";
     try {
-      const base = parseDocx(buf);
+      mark("doc_import"); // the preview draws next
+      const base = doing("doc_import", () => parseDocx(buf));
       feature("docx_import"); // a count only - never the doc or its name
       rawNodes = base.nodes;
       splitLevel = "auto";
       parsed = base; // raw result only; the split lives in `sections`
-      const nodes = applySplit(rawNodes, "auto");
+      const nodes = doing("doc_import", () => applySplit(rawNodes, "auto"));
       sections = nodes;
       const t = sectionTitles(nodes, settings.autoNameSheets);
       checked = nodes.map((n, i) => !isPlan(t[i] ?? "") && !isPlan(cleanSectionTitle(n.text)));
@@ -258,7 +260,8 @@
   });
 
   function resplit(level: typeof splitLevel) {
-    const nodes = applySplit(rawNodes, level);
+    mark("doc_import");
+    const nodes = doing("doc_import", () => applySplit(rawNodes, level));
     const sheets = store.round?.sheets ?? [];
     const t = sectionTitles(nodes, settings.autoNameSheets);
     sections = nodes;
@@ -301,7 +304,8 @@
       };
 
       // One mutate = the whole import is a single undo step.
-      store.mutate((r) => {
+      mark("doc_import"); // the new pages draw next
+      store.mutate((r) => doing("doc_import", () => {
         for (const { node, target, title } of jobs) {
           const rows = writeTags ? flowRows(node) : [];
           const existing = r.sheets.find((s) => s.id === target);
@@ -355,7 +359,7 @@
             created++;
           }
         }
-      });
+      }));
     }
     const parts = [
       created && `created ${created} sheet${created === 1 ? "" : "s"}`,

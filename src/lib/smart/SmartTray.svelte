@@ -14,6 +14,7 @@
   import { cardsUnder } from "./match";
   import { fileIndex } from "$lib/search/file-index.svelte";
   import { feature } from "$lib/telemetry/telemetry";
+  import { doing } from "$lib/model/activity";
 
   let {
     onjump,
@@ -95,7 +96,7 @@
     void settings.smartStarters;
     void smartKit.speechMode;
     void store.activeSheetId;
-    const t = setTimeout(() => untrack(recompute), 250);
+    const t = setTimeout(() => untrack(() => doing("smart_suggest", recompute)), 250);
     return () => clearTimeout(t);
   });
 

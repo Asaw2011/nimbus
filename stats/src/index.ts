@@ -123,7 +123,7 @@ async function stats(req: Request, env: Env): Promise<Response> {
   const now = Date.now();
   const d = (n: number) => dayOf(now - n * 864e5);
   const db = env.DB;
-  const [daily, fresh, active, versions, oses, events, retention] = await db.batch([
+  const [daily, fresh, active, versions, oses, events, retention, freezes, frozen] = await db.batch([
     db.prepare(
       `SELECT day, COUNT(DISTINCT install) AS users,
               SUM(CASE WHEN ev = 'flow_open' THEN n ELSE 0 END) AS flows
@@ -149,7 +149,7 @@ async function stats(req: Request, env: Env): Promise<Response> {
     ).bind(d(29)),
     db.prepare(
       `SELECT ev, props, SUM(n) AS uses, COUNT(DISTINCT install) AS users
-       FROM tallies WHERE day >= ? AND ev <> 'app_open' GROUP BY ev, props ORDER BY ev, uses DESC`,
+       FROM tallies WHERE day >= ? AND ev NOT IN ('app_open', 'freeze') GROUP BY ev, props ORDER BY ev, uses DESC`,
     ).bind(d(29)),
     // Week-1 retention: installs first seen 8-14 days ago, and how many of
     // them were back in the last 7 days.
@@ -158,6 +158,27 @@ async function stats(req: Request, env: Env): Promise<Response> {
        SELECT (SELECT COUNT(*) FROM c) AS cohort,
               (SELECT COUNT(DISTINCT t.install) FROM tallies t JOIN c ON c.install = t.install WHERE t.day >= ?3) AS back`,
     ).bind(d(14), d(8), d(6)),
+    // Freezes by cause: how many, how many people, how bad, and on which system.
+    db.prepare(
+      `SELECT json_extract(props, '$.doing') AS doing, SUM(n) AS uses, COUNT(DISTINCT install) AS users,
+              SUM(CASE WHEN json_extract(props, '$.sure') = 'yes' THEN n ELSE 0 END) AS sure,
+              SUM(CASE WHEN json_extract(props, '$.lasted') = '2-4s' THEN n ELSE 0 END) AS s2,
+              SUM(CASE WHEN json_extract(props, '$.lasted') = '4-10s' THEN n ELSE 0 END) AS s4,
+              SUM(CASE WHEN json_extract(props, '$.lasted') IN ('10-30s', '30s+') THEN n ELSE 0 END) AS s10,
+              SUM(CASE WHEN json_extract(props, '$.lasted') = 'never' THEN n ELSE 0 END) AS never,
+              COUNT(DISTINCT CASE WHEN os = 'win' THEN install END) AS win,
+              COUNT(DISTINCT CASE WHEN os = 'mac' THEN install END) AS mac
+       FROM tallies WHERE day >= ? AND ev = 'freeze' GROUP BY doing ORDER BY users DESC, uses DESC`,
+    ).bind(d(29)),
+    // By version, so a fix shows up as a smaller share of its users freezing.
+    db.prepare(
+      `SELECT ver, COUNT(DISTINCT install) AS users,
+              COUNT(DISTINCT CASE WHEN ev = 'freeze' THEN install END) AS hit,
+              SUM(CASE WHEN ev = 'freeze' THEN n ELSE 0 END) AS uses
+       FROM tallies WHERE day >= ?1 AND ver IN
+         (SELECT DISTINCT ver FROM tallies WHERE day >= ?1 AND ev = 'freeze')
+       GROUP BY ver ORDER BY users DESC`,
+    ).bind(d(29)),
   ]);
   return json({
     daily: daily.results,
@@ -167,5 +188,7 @@ async function stats(req: Request, env: Env): Promise<Response> {
     oses: oses.results,
     events: events.results,
     retention: retention.results[0],
+    freezes: freezes.results,
+    frozen: frozen.results,
   });
 }

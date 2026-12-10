@@ -33,6 +33,7 @@
   import JudgeSearch from "./JudgeSearch.svelte";
   import Icon from "./Icon.svelte";
   import { APP_VERSION } from "../model/minversion";
+  import { doing, mark } from "../model/activity";
 
   let { onopen }: { onopen: () => void } = $props();
 
@@ -254,6 +255,7 @@
   }
 
   onMount(async () => {
+    mark("home_screen");
     if (setupDone) {
       // Coming back from a flow: the last lists are already on screen and the
       // setup below has run. Just rescan - the flow may have been renamed or
@@ -713,7 +715,7 @@
         const to = await tournaments.moveFlow(flow, t);
         if (to) await repointMirror(flow.path, to);
       } catch (e) {
-        alert(e instanceof Error ? e.message : String(e));
+        doing("dialog", () => alert(e instanceof Error ? e.message : String(e)));
       }
     } else if (roundId) {
       // Move an unfiled app-data round into the folder as a real file.

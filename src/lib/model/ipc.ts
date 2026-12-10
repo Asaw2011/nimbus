@@ -19,6 +19,7 @@
 // write, so they go straight through.
 
 import { noteSlowIo } from "./diagnostics";
+import { doing, mark, type Job } from "./activity";
 
 /** Which file(s) a command touches, or null = not a file operation. */
 function keysOf(cmd: string, a: Record<string, unknown> = {}): string[] | null {
@@ -53,9 +54,24 @@ const SLOW_MS = 10_000;
 /** The last queued operation per file. Entries remove themselves when done. */
 const tails = new Map<string, Promise<unknown>>();
 
+/** What a command means for the app's own thread: packing up a big save, or
+ *  unpacking a big answer, happens HERE - only the disk part is in Rust. */
+function jobOf(cmd: string): Job | null {
+  if (/^(save_|write_|export_)/.test(cmd)) return "saving";
+  if (/^(load_|read_)/.test(cmd)) return "reading_file";
+  if (/^(scan_library|list_)/.test(cmd)) return "library_scan";
+  return null;
+}
+
 async function raw<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
+  const job = jobOf(cmd);
+  if (!job) return invoke<T>(cmd, args);
+  const out = await doing(job, () => invoke<T>(cmd, args));
+  // A BIG answer was unpacked just now, before we got it back. (Small ones are
+  // too quick to matter, and would only muddy what a freeze gets blamed on.)
+  if (job !== "saving" && ((out as { length?: number } | null)?.length ?? 0) > 200_000) mark(job);
+  return out;
 }
 
 async function timed<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {

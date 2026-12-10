@@ -60,6 +60,10 @@ function bars(rows,label){
   return '<table><tr><th>'+label+'</th><th class="n">Users</th><th style="width:40%"></th></tr>'+rows.map(function(r){
     return '<tr><td>'+esc(r.k)+'</td><td class="n">'+r.users+'</td><td><div class="hbar" style="width:'+(r.users/max*100)+'%"></div></td></tr>'}).join("")+'</table>';
 }
+function table(heads,rows){
+  return '<table><tr>'+heads.map(function(x,i){return '<th'+(i?' class="n"':'')+'>'+esc(x)+'</th>'}).join("")+'</tr>'+rows.map(function(r){
+    return '<tr>'+r.map(function(x,i){return '<td'+(i?' class="n"':'')+'>'+esc(x)+'</td>'}).join("")+'</tr>'}).join("")+'</table>';
+}
 function detail(p){try{var o=JSON.parse(p);return Object.keys(o).map(function(k){return esc(k)+": "+esc(o[k])}).join(", ")||"-"}catch(e){return"-"}}
 function render(d){
   var a=d.active||{},rt=d.retention||{};
@@ -69,7 +73,14 @@ function render(d){
   h+='<div class="two"><div class="card"><h2>Flows opened per day</h2>'+chart(days(d.daily,"flows"))+'</div>';
   h+='<div class="card"><h2>New installs per day</h2>'+chart(days(d.fresh,"installs"))+'</div></div>';
   h+='<div class="two"><div class="card"><h2>Versions, last 7 days</h2>'+bars(d.versions,"Version")+'</div><div class="card"><h2>OS, last 30 days</h2>'+bars(d.oses,"OS")+'</div></div>';
-  var names={flow_open:"Flows opened",flow_close:"Flow length",feature:"Features used",send:"Sent to doc",sync:"Partner sync",health:"App health (freezes, slow disk, errors)",setup:"Setup at launch"};
+  if((d.freezes||[]).length){
+    h+='<div class="card"><h2>What causes freezes, last 30 days</h2>'+table(["Nimbus was","People","Freezes","Sure","2-4s","4-10s","10s+","Never came back","Win people","Mac people"],d.freezes.map(function(f){
+      return [String(f.doing).replace(/_/g," "),f.users,f.uses,Math.round(f.sure/f.uses*100)+"%",f.s2,f.s4,f.s10,f.never,f.win,f.mac]}))
+      +'<p class="note">Real freezes only: sleep is not counted. Sure = that job was running for most of the freeze; the rest is the best guess. Typing, clicking and so on = no known job, just what they last did.</p></div>';
+    h+='<div class="card"><h2>Freezes by version, last 30 days</h2>'+table(["Version","People","Had a freeze","Share","Freezes"],d.frozen.map(function(f){
+      return [f.ver,f.users,f.hit,Math.round(f.hit/f.users*100)+"%",f.uses]}))+'</div>';
+  }
+  var names={flow_open:"Flows opened",flow_close:"Flow length",feature:"Features used",send:"Sent to doc",sync:"Partner sync",health:"App health (slow disk, errors; 'stall' is the old count and includes sleep)",setup:"Setup at launch"};
   var groups={};(d.events||[]).forEach(function(e){(groups[e.ev]=groups[e.ev]||[]).push(e)});
   h+='<div class="two">';
   Object.keys(names).forEach(function(ev){var g=groups[ev];if(!g)return;

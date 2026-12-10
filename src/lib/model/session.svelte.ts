@@ -30,6 +30,7 @@ import { store } from "./round.svelte";
 import { auth } from "./auth.svelte";
 import { openChannel, makeRoomCode, normalizeCode, type Channel, type PresencePeer } from "./realtime";
 import { loadBlobCached, saveBlob } from "./blobs";
+import { doing } from "./activity";
 import type { Cell, Round, Sheet, SheetKind } from "./types";
 
 /** Where the last room is remembered, so reopening a flow can offer it back. */
@@ -948,7 +949,7 @@ class SessionStore {
             if (this.ch?.overflowed) this.desynced = true;
           }
         },
-        onMessage: (event, payload) => this.onMessage(event, payload),
+        onMessage: (event, payload) => doing("partner_sync", () => this.onMessage(event, payload)),
         onPresence: (peers: PresencePeer[]) => {
           const others = peers.filter((p) => p.key !== this.clientId);
           this.peerPresent = others.length > 0;
@@ -1003,7 +1004,7 @@ class SessionStore {
     // Seed a shadow per open document so going live doesn't immediately
     // republish everything as "changes".
     this.reseed();
-    this.timer = setInterval(() => this.publish(), DIFF_MS);
+    this.timer = setInterval(() => doing("partner_sync", () => this.publish()), DIFF_MS);
     this.ping = setInterval(() => {
       this.ch?.ensureFresh();
       this.sendPing();

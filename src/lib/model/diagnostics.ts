@@ -9,8 +9,9 @@
 // every launch and overwrite the previous session's errors - so the log of the
 // crash you restarted to escape was the first thing lost):
 //   - errors (from crash.ts: uncaught throws, guarded effects)
-//   - stalls: the page's own timer came back late while the window was VISIBLE,
-//     i.e. something blocked the app for seconds (the "stopped responding" feel)
+//   - freezes: the app couldn't answer for 2s+ while the computer was awake and
+//     the window visible, with what it was doing - see freezewatch.ts. (Before
+//     that, "stall" entries: a late timer, which also counted every sleep.)
 //   - slow disk: a file operation took 10s+ (a cloud-only Dropbox/iCloud file, a
 //     file locked mid-sync) - see ipc.ts
 //
@@ -18,9 +19,10 @@
 // through ipc.ts, which reports here, and a cycle there would be fragile.
 
 import { APP_VERSION } from "./minversion";
+import { startFreezeWatch, type Freeze } from "./freezewatch";
 
 export interface DiagEntry {
-  kind: "error" | "stall" | "slow_disk" | "start";
+  kind: "error" | "stall" | "freeze" | "slow_disk" | "start";
   where: string;
   message: string;
   stack?: string;
@@ -98,37 +100,25 @@ export function onDiag(fn: (kind: DiagEntry["kind"]) => void): void {
   listeners.push(fn);
 }
 
+const freezeListeners: Array<(f: Freeze) => void> = [];
+/** Anonymous freeze counts (telemetry hooks in here too). */
+export function onFreeze(fn: (f: Freeze) => void): void {
+  freezeListeners.push(fn);
+}
+
 /** Called by ipc.ts. `done` = it finished (false = still running at 10s). */
 export function noteSlowIo(cmd: string, ms: number, done: boolean): void {
   logDiag("slow_disk", cmd, `${cmd} ${done ? "took" : "still running after"} ${Math.round(ms / 1000)}s`);
-}
-
-/**
- * Notice the app being blocked: a 1s timer that comes back 4s+ late while the
- * window is visible means the page couldn't run for that long. (Hidden windows
- * are skipped - a slowed timer there is the OS saving power, not a freeze.)
- */
-export function startStallWatch(): void {
-  if (typeof window === "undefined") return;
-  let last = Date.now();
-  let wasVisible = document.visibilityState === "visible";
-  setInterval(() => {
-    const now = Date.now();
-    const gap = now - last;
-    const visible = document.visibilityState === "visible";
-    if (gap > 4000 && visible && wasVisible) {
-      logDiag("stall", "main", `the app was blocked for about ${Math.round(gap / 1000)}s`);
-    }
-    last = now;
-    wasVisible = visible;
-  }, 1000);
 }
 
 /** Main window, once at startup: load the old log and note this launch. */
 export function startDiagnostics(): void {
   void load();
   logDiag("start", "app", `Nimbus ${APP_VERSION} started`);
-  startStallWatch();
+  startFreezeWatch((f) => {
+    logDiag("freeze", f.doing, f.detail);
+    for (const l of freezeListeners) l(f);
+  });
 }
 
 /** Everything a person can paste to us when something went wrong. */

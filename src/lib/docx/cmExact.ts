@@ -8,6 +8,7 @@
 // shared here for Smart blocks; Doc Search keeps its own copy untouched.
 
 import { cmirTopLevel, readCmirDoc } from "./cmir";
+import { doing } from "$lib/model/activity";
 
 export interface CMDoc {
   type: string;
@@ -51,11 +52,13 @@ function getWorker(): Worker | null {
   try {
     worker = new Worker(new URL("./cmExact.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (e: MessageEvent<{ id: number; json?: CMDoc; error?: string }>) => {
-      const p = pending.get(e.data.id);
+      // The parse ran in the worker, but unpacking a big result happens here.
+      const data = doing("smart_files", () => e.data);
+      const p = pending.get(data.id);
       if (!p) return;
-      pending.delete(e.data.id);
-      if (e.data.json) p.resolve(e.data.json);
-      else p.reject(new Error(e.data.error ?? "fromDocx failed"));
+      pending.delete(data.id);
+      if (data.json) p.resolve(data.json);
+      else p.reject(new Error(data.error ?? "fromDocx failed"));
     };
     worker.onerror = () => {
       // The worker itself died: fail what's waiting, stop using it.

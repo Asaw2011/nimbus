@@ -26,6 +26,7 @@
 import { saveBlob, loadBlob, loadBlobCached } from "$lib/model/blobs";
 import { fileIndex, readLibBytes, type LibFile } from "./file-index.svelte";
 import { extractSpeechDocHeadings } from "$lib/docx/cmir";
+import { doing } from "$lib/model/activity";
 
 interface ContentDoc {
   path: string;
@@ -174,7 +175,7 @@ class ContentIndexStore {
         } else {
           try {
             const bytes = await readLibBytes(f.path);
-            const heads = extractSpeechDocHeadings(new Uint8Array(bytes).buffer);
+            const heads = doing("library_index", () => extractSpeechDocHeadings(new Uint8Array(bytes).buffer));
             const headings = heads.map((h) => h.text).slice(0, MAX_HEADINGS_PER_DOC);
             result.set(f.path, { path: f.path, mtime: f.mtime, headings });
           } catch {
@@ -185,7 +186,7 @@ class ContentIndexStore {
         if (++sinceYield >= YIELD_EVERY || this.cancel) {
           sinceYield = 0;
           // Publish partial progress so results appear as they index, then yield.
-          this.publish(result);
+          doing("library_index", () => this.publish(result));
           if (this.cancel) break;
           await new Promise((r) => setTimeout(r, 0));
         }
@@ -228,6 +229,10 @@ class ContentIndexStore {
    * ranked by how many headings match. Pure in-memory string scan.
    */
   search(query: string, limit = 100): ContentHit[] {
+    return doing("library_search", () => this.find(query, limit));
+  }
+
+  private find(query: string, limit: number): ContentHit[] {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const tokens = q.split(/\s+/).filter(Boolean);

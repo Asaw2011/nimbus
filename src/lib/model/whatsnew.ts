@@ -24,6 +24,14 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.4",
+    headline: "Better freeze reports",
+    items: [
+      "Improved freeze reports, so freezes are easier to track down and fix. Still anonymous, and never includes anything from your flows.",
+      "Server-side updates.",
+    ],
+  },
+  {
     version: "1.8.3",
     headline: "Top bar fits your screen",
     items: [
