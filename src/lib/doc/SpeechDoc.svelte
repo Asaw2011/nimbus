@@ -1896,8 +1896,8 @@
         onkeydown={onSearchKey}
       />
       <span class="find-count">{searchCount ? `${searchIndex + 1}/${searchCount}` : (searchQuery ? "0/0" : "")}</span>
-      <button class="find-btn" onclick={() => stepSearch(-1)} title="Previous (⇧↵)" disabled={!searchCount}>↑</button>
-      <button class="find-btn" onclick={() => stepSearch(1)} title="Next (↵)" disabled={!searchCount}>↓</button>
+      <button class="find-btn" onclick={() => stepSearch(-1)} title="Previous ({settings.isMac ? '⇧↵' : 'Shift+Enter'})" disabled={!searchCount}>↑</button>
+      <button class="find-btn" onclick={() => stepSearch(1)} title="Next ({settings.isMac ? '↵' : 'Enter'})" disabled={!searchCount}>↓</button>
       <button class="find-btn close" onclick={closeSearch} title="Close (Esc)">×</button>
     </div>
   {/if}

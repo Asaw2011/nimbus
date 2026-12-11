@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { settings } from "../model/settings.svelte";
   import type { ActionId, Combo } from "../model/keymap";
-  import { ACTION_GROUPS, actionLabel, comboFromEvent, comboLabel } from "../model/keymap";
+  import { ACTION_GROUPS, actionLabel, comboFromEvent, comboLabel, combosLabel } from "../model/keymap";
   import { THEMES, TAB_SIZES, DEFAULT_DOC_TYPOGRAPHY, clampPrepMinutes, type DocTypography } from "../model/settings.svelte";
   import { loadSnippets, saveSnippets } from "../model/snippets";
   import { validateMacroCode } from "../model/macros";
@@ -786,7 +786,7 @@
         keys can't be changed.
       </p>
       <div class="row">
-        <label for="bulk-rows">Bulk insert count (⌥↵ / ⇧⌥↵)</label>
+        <label for="bulk-rows">Bulk insert count ({combosLabel(settings.keymap.insertRow3Below, settings.isMac)})</label>
         <input
           id="bulk-rows"
           class="num-field"
@@ -1011,14 +1011,14 @@
       <h3>Search library</h3>
       <p class="hint">
         Add your prep folders. Nimbus indexes the .docx and .cmir files in them
-        for Doc Search (⌘K).
+        for Doc Search ({combosLabel(settings.keymap.openDocSearch, settings.isMac)}).
       </p>
       <div class="backup-row">
         <button class="chip" onclick={addLibraryFolder}>+ Add folder</button>
         {#if fileIndex.scanning}
           <span class="lib-status">Scanning…</span>
         {:else if fileIndex.files.length > 0}
-          <span class="lib-status">{fileIndex.files.length} files indexed</span>
+          <span class="lib-status">{fileIndex.files.length} {fileIndex.files.length === 1 ? "file" : "files"} indexed</span>
         {/if}
       </div>
       {#if libraryToast}
@@ -1177,7 +1177,7 @@
       {#if soundError}<p class="hint" style="color: var(--mark-dropped, #c0392b)">{soundError}</p>{/if}
       <p class="hint">
         <b>Global shortcuts</b> work in any app while the timer is popped out. They need
-        Ctrl, Alt or ⌘ and take effect the next time you pop out the timer.
+        {settings.isMac ? "Ctrl, Alt or ⌘" : "Ctrl or Alt"} and take effect the next time you pop out the timer.
       </p>
       {#each [["Start / pause", "timerKeyToggle"], ["Reset", "timerKeyReset"]] as [label, key] (key)}
         <label class="row">
@@ -1427,7 +1427,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 20;
+    /* Over everything in the flow: the Smart blocks button (30) and the timer
+       (55) used to float on top of it. */
+    z-index: 58;
   }
   .panel {
     background: var(--panel);
@@ -1565,6 +1567,15 @@
     padding: 8px 0;
     gap: 16px;
   }
+  /* Dropdowns and number boxes matched to the rest of the panel; they were the
+     browser's own grey boxes. */
+  .panel select, .row input[type="number"] {
+    padding: 4px 8px; font-size: 13px; box-sizing: border-box;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text);
+  }
+  .row input[type="number"] { width: 70px; }
+  .panel select:focus, .row input[type="number"]:focus { outline: none; border-color: var(--accent); }
   .hint-inline { font-size: 12px; color: var(--text-dim); }
   .speech-edit { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .speech-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }

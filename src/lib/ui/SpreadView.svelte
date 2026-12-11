@@ -7,6 +7,7 @@
   import type { Sheet } from "../model/types";
   import { sheetAccent } from "../model/types";
   import { store } from "../model/round.svelte";
+  import { settings } from "../model/settings.svelte";
   import Grid from "./Grid.svelte";
   import CxGrid from "./CxGrid.svelte";
 
@@ -173,7 +174,7 @@
         class:drag-before={chipOverIdx === i && chipBefore && draggingChip !== s.id}
         class:drag-after={chipOverIdx === i && !chipBefore && draggingChip !== s.id}
         style="--stripe: {sheetAccent(s)}"
-        title="Show or hide (⌘{i + 1})"
+        title="Show or hide ({settings.isMac ? '⌘' : 'Ctrl+'}{i + 1})"
         role="button"
         tabindex="0"
         draggable="true"

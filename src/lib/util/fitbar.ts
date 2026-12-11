@@ -1,0 +1,43 @@
+// Toolbars that shrink to fit: MEASURED, never a fixed breakpoint.
+//
+// Fixed container widths are measured for one exact set of buttons, so every
+// button added later quietly breaks them - the bar wraps at widths that
+// "should" have fit. This tries each size step in turn, biggest first, and
+// keeps the first one where everything sits on ONE row. What a step looks like
+// is up to the bar's own CSS: `.s1`, `.s2`, ... on the wrapper, cumulative.
+
+/** Did any item land on a second row? On one row (align-items: center) every
+ *  item overlaps the centre line, so no item starts below another's bottom.
+ *  Zero-height items (a spacer, a hidden group) say nothing and are skipped. */
+export function wrappedRow(bar: HTMLElement): boolean {
+  let minBottom = Infinity;
+  let maxTop = -Infinity;
+  for (const k of bar.children) {
+    const el = k as HTMLElement;
+    if (!el.offsetHeight) continue;
+    minBottom = Math.min(minBottom, el.offsetTop + el.offsetHeight);
+    maxTop = Math.max(maxTop, el.offsetTop);
+  }
+  return maxTop >= minBottom;
+}
+
+/** Puts exactly step `n` (so .s1 ... .sn) on the wrapper. */
+export function setStep(wrap: HTMLElement, n: number, steps: number): void {
+  for (let i = 1; i <= steps; i++) wrap.classList.toggle(`s${i}`, i <= n);
+}
+
+/**
+ * Applies the smallest step that gets `bar` onto one row and returns it
+ * (`steps` = even the last one may wrap). Synchronous: the classes go straight
+ * onto the DOM and are measured in one go, so nothing paints in between and
+ * there is no flicker. Svelte's class: directives then agree with what was set.
+ */
+export function fitSteps(wrap: HTMLElement, bar: HTMLElement, steps: number): number {
+  let n = 0;
+  for (; n < steps; n++) {
+    setStep(wrap, n, steps);
+    if (!wrappedRow(bar)) break;
+  }
+  setStep(wrap, n, steps);
+  return n;
+}

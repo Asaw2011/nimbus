@@ -11,7 +11,7 @@
   let { onclose, start }: { onclose: () => void; start?: string } = $props();
   const mac = settings.isMac;
   const km = $derived(settings.keymap);
-  const mod = mac ? "⌘" : "Ctrl";
+  const mod = mac ? "⌘" : "Ctrl+";
 
   const SECTIONS = [
     { id: "start", label: "Getting started" },
@@ -104,10 +104,10 @@
           </p>
           <ul>
             <li><b>Enter</b> / <b>↓</b> - next row. <b>Tab</b> - next speech. Arrows move the cursor.</li>
-            <li><kbd>{mod}</kbd>+arrows / the ribbon insert & delete rows.</li>
+            <li><kbd>{combosLabel(km.insertRowBelow, mac)}</kbd> adds a row and <kbd>{combosLabel(km.deleteRow, mac)}</kbd> deletes one, or use the toolbar.</li>
             <li><b>Row 0 of a sheet</b> is the page-name cell (it says "Page name" while empty) - typing in it renames the sheet everywhere.</li>
             <li>Paste from anywhere - it's standardized to <b>plain text</b> and takes the column's color. Multi-cell (tabs/newlines) spreads across cells like Excel.</li>
-            <li><b>Undo / redo</b>: <kbd>{mod}Z</kbd> / <kbd>{mod}⇧Z</kbd> - 300 steps deep.</li>
+            <li><b>Undo / redo</b>: <kbd>{mod}Z</kbd> / <kbd>{mac ? "⌘⇧Z" : "Ctrl+Shift+Z"}</kbd> - 300 steps deep.</li>
           </ul>
         </section>
 

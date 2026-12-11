@@ -8,6 +8,7 @@
   import { editorFor } from "../doc/cardmirror.svelte";
   import { combosLabel } from "../model/keymap";
   import { prep, type PrepSide } from "../model/prep.svelte";
+  import { setStep, wrappedRow } from "../util/fitbar";
 
   let {
     spreadMode,
@@ -116,6 +117,62 @@
     if (cur) store.replyToCell(cur.row, cur.col);
   }
 
+  // ---- fit: measured, like the Traditional bar (see util/fitbar) ------------
+  // It used to shrink at fixed widths, so a 1280px screen sat just above one
+  // of them and dropped three buttons onto a second row with room to spare.
+  const STEPS = 5;
+  let wrapEl = $state<HTMLDivElement | undefined>();
+  let buttonsEl = $state<HTMLDivElement | undefined>();
+  let lv = $state(0);
+  /** "one" row; "two" = wrapped once, clocks beside the first row; "stack" =
+   *  a very narrow pane, where the clocks get a row of their own. */
+  let rows = $state<"one" | "two" | "stack">("one");
+
+  function fit() {
+    const wrap = wrapEl, bar = buttonsEl;
+    if (!wrap || !bar || !wrap.offsetWidth) return;
+    const put = (r: typeof rows, n: number) => {
+      wrap.classList.toggle("two-rows", r !== "one");
+      wrap.classList.toggle("stack", r === "stack");
+      setStep(wrap, n, STEPS);
+      rows = r;
+      lv = n;
+    };
+    // One row, down to 11px text. Smaller than that only to save a row is a bad
+    // trade, so from there it goes BACK to a readable size on two rows.
+    for (let n = 0; n < STEPS; n++) {
+      put("one", n);
+      if (!wrappedRow(bar)) return;
+    }
+    for (let n = 2; n < STEPS; n++) {
+      put("two", n);
+      if (bar.offsetHeight < 3 * (bar.querySelector<HTMLElement>(".rb")?.offsetHeight ?? 25)) return;
+    }
+    put("stack", STEPS);
+  }
+  // ⚠ setTimeout, not requestAnimationFrame: rAF never fires in a window that
+  // isn't drawing, and the bar must be right the moment it is shown again.
+  let fitTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleFit() {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fit, 0);
+  }
+  $effect(() => {
+    if (!wrapEl) return;
+    const ro = new ResizeObserver(scheduleFit);
+    ro.observe(wrapEl);
+    void document.fonts?.ready.then(scheduleFit);
+    return () => { ro.disconnect(); clearTimeout(fitTimer); };
+  });
+  // Anything that adds, removes or resizes a button re-fits.
+  $effect(() => {
+    settings.ribbonMode;
+    settings.toolbarStyle;
+    onDoc;
+    !!(onsendspeech || onsendcell || onremove);
+    scheduleFit();
+  });
+
   // ---- prep clocks ---------------------------------------------------------
   // Click the time to correct it by hand. That is the point of the field, not a
   // nicety: the common failure in a real round is nobody stopping the clock
@@ -154,17 +211,17 @@
   }
 </script>
 
-<!-- One bar. Button area wraps to a second line when the pane gets narrow
-     (split screen, the speech doc open, or both) instead of shrinking the
-     buttons until they're unreadable. Prep clocks + density toggle sit in a
-     fixed aside on the right so they never get stranded on a wrapped line. -->
-<div class="ribbon-wrap" data-tour="ribbon">
+<!-- One bar. The buttons shrink in steps to stay on one row, and only wrap when
+     even the smallest size doesn't fit (split screen, the speech doc open).
+     Prep clocks + density toggle sit in a fixed aside on the right, level with
+     the FIRST row, so they never float between two rows. -->
+<div class="ribbon-wrap" data-tour="ribbon" bind:this={wrapEl} class:s1={lv >= 1} class:s2={lv >= 2} class:s3={lv >= 3} class:s4={lv >= 4} class:s5={lv >= 5} class:two-rows={rows !== "one"} class:stack={rows === "stack"}>
 <div class="ribbon" class:compact={settings.ribbonMode === "compact"}>
-  <div class="ribbon-buttons">
+  <div class="ribbon-buttons" bind:this={buttonsEl}>
     <!-- Edit -->
     <div class="rgroup">
-      <button class="rb" title="Undo (⌘Z)" onclick={() => store.undo()}>Undo</button>
-      <button class="rb" title="Redo (⌘⇧Z)" onclick={() => store.redo()}>Redo</button>
+      <button class="rb" title="Undo ({mac ? '⌘Z' : 'Ctrl+Z'})" onclick={() => store.undo()}>Undo</button>
+      <button class="rb" title="Redo ({mac ? '⌘⇧Z' : 'Ctrl+Shift+Z'})" onclick={() => store.redo()}>Redo</button>
     </div>
 
     <span class="toolbar-sep"></span>
@@ -316,14 +373,14 @@
 <style>
   .ribbon-wrap {
     flex-shrink: 0;
-    container-type: inline-size;
-    container-name: simplebar;
   }
   /* ⚠ NEVER CLIPS (Adam). It used to be one row with `overflow: hidden`, and
      on a smaller screen the right-hand buttons were cut off where nobody could
      reach them. Now the bar spreads its buttons across the whole width, and
      when they truly don't fit they WRAP onto a second row. */
   .ribbon {
+    /* One height for everything in the bar, clocks included. */
+    --rb-h: 30px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -364,7 +421,7 @@
     border: 1px solid var(--border);
     color: var(--text);
     border-radius: 6px;
-    height: 30px;
+    height: var(--rb-h);
     box-sizing: border-box;
     min-width: 34px;
     padding: 0 11px;
@@ -389,8 +446,8 @@
 
   /* Compact: smaller buttons + tighter gaps, and the two wide readouts drop out
      (zoom keeps its keybinds + pinch; text size lives in Settings). */
-  .ribbon.compact { min-height: 38px; padding: 3px 6px; gap: 3px 6px; }
-  .ribbon.compact .rb { height: 26px; min-width: 28px; padding: 0 8px; font-size: 11px; }
+  .ribbon.compact { --rb-h: 26px; min-height: 38px; padding: 3px 6px; gap: 3px 6px; }
+  .ribbon.compact .rb { min-width: 28px; padding: 0 7px; font-size: 12.5px; }
   .ribbon.compact .ribbon-buttons { gap: 2px; }
   .ribbon.compact .rgroup { gap: 2px; }
   .ribbon.compact .toolbar-sep { margin: 0 2px; }
@@ -404,7 +461,7 @@
   .zoom-ctl {
     display: inline-flex;
     align-items: center;
-    height: 30px;
+    height: var(--rb-h);
     box-sizing: border-box;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -415,7 +472,7 @@
   .zoom-ctl .rb {
     background: transparent;
     border-color: transparent;
-    height: 26px;
+    height: calc(var(--rb-h) - 4px);
     min-width: 24px;
     padding: 0 7px;
   }
@@ -450,7 +507,7 @@
   }
 
   /* ---- Row ▾ dropdown ---- */
-  .row-menu-wrap { position: relative; }
+  .row-menu-wrap { position: relative; display: flex; }
   .row-menu-backdrop {
     position: fixed;
     inset: 0;
@@ -521,7 +578,9 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 2px 4px 2px 6px;
+    height: var(--rb-h);
+    box-sizing: border-box;
+    padding: 0 4px 0 6px;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--bg);
@@ -585,24 +644,34 @@
   .prep-go:disabled { opacity: 0.4; cursor: default; }
   .density-toggle { color: var(--text-dim); }
 
-  /* ---- size steps (last, so they win; repeated at .compact specificity since
-     a container query adds none). Shrink before anything wraps. ---- */
-  @container simplebar (max-width: 1500px) {
-    .ribbon .rb, .ribbon.compact .rb { padding: 0 7px; font-size: 12.5px; }
-    .ribbon .toolbar-sep, .ribbon.compact .toolbar-sep { margin: 0 1px; }
-  }
-  @container simplebar (max-width: 1250px) {
-    .ribbon .rb, .ribbon.compact .rb { height: 27px; min-width: 26px; padding: 0 5px; font-size: 12px; }
-    .ribbon .stepper, .ribbon .zoom-ctl { display: none; }
-    .ribbon .toolbar-sep, .ribbon.compact .toolbar-sep { display: none; }
-    .ribbon .prep-tag { display: none; }
-  }
-  @container simplebar (max-width: 950px) {
-    .ribbon .rb, .ribbon.compact .rb { height: 25px; min-width: 22px; padding: 0 4px; font-size: 11px; }
-    .ribbon .rgroup, .ribbon.compact .rgroup { gap: 2px; }
-    .ribbon, .ribbon.compact { padding: 3px 4px; gap: 4px; }
-  }
-  @container simplebar (max-width: 720px) {
-    .ribbon .rb, .ribbon.compact .rb { height: 23px; min-width: 20px; padding: 0 3px; font-size: 10px; border-radius: 4px; }
-  }
+  /* ---- size steps, s1..s5: each one shrinks a little more, and fit() stops at
+     the first where the buttons sit on one row. Last in the file so they win,
+     and repeated at .compact specificity. Spacing goes first, then the zoom
+     and text-size readouts (both have another way in), then the text. ---- */
+  .s1 .ribbon .rb, .s1 .ribbon.compact .rb { padding: 0 7px; font-size: 12.5px; }
+  .s1 .ribbon .toolbar-sep, .s1 .ribbon.compact .toolbar-sep { margin: 0 1px; }
+
+  .s2 .ribbon .rb, .s2 .ribbon.compact .rb { min-width: 26px; padding: 0 5px; font-size: 12px; }
+  .s2 .ribbon .toolbar-sep, .s2 .ribbon.compact .toolbar-sep { display: none; }
+
+  .s3 .ribbon .stepper, .s3 .ribbon .zoom-ctl { display: none; }
+
+  .s4 .ribbon, .s4 .ribbon.compact { --rb-h: 25px; }
+  .s4 .ribbon .rb, .s4 .ribbon.compact .rb { min-width: 22px; padding: 0 4px; font-size: 11px; }
+  .s4 .ribbon .rgroup, .s4 .ribbon.compact .rgroup { gap: 2px; }
+  .s4 .ribbon, .s4 .ribbon.compact { padding: 3px 4px; gap: 4px; }
+  .s4 .ribbon .prep-tag { display: none; }
+
+  .s5 .ribbon, .s5 .ribbon.compact { --rb-h: 23px; }
+  .s5 .ribbon .rb, .s5 .ribbon.compact .rb { min-width: 20px; padding: 0 3px; font-size: 10px; border-radius: 4px; }
+
+  /* Two rows: buttons start from the left, clocks level with the first row. */
+  .two-rows .ribbon { align-items: flex-start; }
+  .two-rows .ribbon-buttons { justify-content: flex-start; }
+  .two-rows .rgroup { flex-wrap: wrap; }
+  /* Narrowest: every button flows one after another and the clocks take the
+     next free spot, so no row holds just two buttons. */
+  .stack .ribbon, .stack .ribbon.compact { flex-wrap: wrap; gap: 3px; }
+  .stack .ribbon-buttons, .stack .rgroup { display: contents; }
+  .stack .ribbon-aside { margin-left: 0; padding-left: 0; border-left: none; }
 </style>

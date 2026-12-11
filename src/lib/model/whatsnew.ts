@@ -24,6 +24,16 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.5",
+    headline: "Trackpad zoom and layout fixes",
+    items: [
+      "Pinch on a trackpad now zooms the flow or the speech doc on Windows.",
+      "Fixed the prep clocks sitting out of line with the buttons on the full-size toolbar. The toolbar also fits small windows without cutting off buttons.",
+      "The flow stays readable when the RFD and speech doc are both open in a small window.",
+      "Windows now shows Ctrl and Shift shortcuts everywhere instead of Mac symbols, plus smaller cleanup in Settings, the stars strip and the Retro toolbar.",
+    ],
+  },
+  {
     version: "1.8.4",
     headline: "Better freeze reports",
     items: [

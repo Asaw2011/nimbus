@@ -7,6 +7,7 @@
   import { settings } from "../model/settings.svelte";
   import { combosLabel } from "../model/keymap";
   import { prep, type PrepSide } from "../model/prep.svelte";
+  import { fitSteps } from "../util/fitbar";
 
   let {
     spreadMode,
@@ -98,39 +99,9 @@
   let wrapEl = $state<HTMLDivElement | undefined>();
   let lv = $state(0);
 
-  /** Did any item land on a second row? On one row (align-items: center)
-   *  every item overlaps the centre line, so no item starts below another's
-   *  bottom. Zero-height items (the spacer) say nothing and are skipped. */
-  function wrapped(bar: HTMLElement): boolean {
-    let minBottom = Infinity;
-    let maxTop = -Infinity;
-    for (const k of bar.children) {
-      const el = k as HTMLElement;
-      if (!el.offsetHeight) continue;
-      minBottom = Math.min(minBottom, el.offsetTop + el.offsetHeight);
-      maxTop = Math.max(maxTop, el.offsetTop);
-    }
-    return maxTop >= minBottom;
-  }
-
-  function setSteps(wrap: HTMLElement, n: number) {
-    for (let i = 1; i <= STEPS; i++) wrap.classList.toggle(`s${i}`, i <= n);
-  }
-
-  /** Synchronous: the steps are applied straight to the DOM and measured in
-   *  one go, so nothing paints in between and there is no flicker. Svelte's
-   *  class: directives then agree with what was set. */
   function fit() {
-    const wrap = wrapEl;
-    const bar = wrap?.firstElementChild as HTMLElement | null | undefined;
-    if (!wrap || !bar || !wrap.offsetWidth) return;
-    let n = 0;
-    for (; n < STEPS; n++) {
-      setSteps(wrap, n);
-      if (!wrapped(bar)) break;
-    }
-    setSteps(wrap, n);
-    lv = n;
+    const bar = wrapEl?.firstElementChild as HTMLElement | null | undefined;
+    if (wrapEl && bar && wrapEl.offsetWidth) lv = fitSteps(wrapEl, bar, STEPS);
   }
 
   // ⚠ setTimeout, not requestAnimationFrame: rAF never fires in a window that
@@ -675,7 +646,7 @@
      handing someone a scrollbar the moment they open a speech doc. */
   /* step 6 (was a fixed 560px breakpoint) */
   .ribbon-wrap.s6 .ribbon, .ribbon-wrap.s6 .ribbon.compact { --rb-size: 17px; --rb-font: 9.5px; }
-  .ribbon-wrap.s6 .ribbon .group, .ribbon-wrap.s6 .ribbon.compact .group { border-right: none; }
+  .ribbon-wrap.s6 .ribbon .group, .ribbon-wrap.s6 .ribbon.compact .group { border-right: none; flex-wrap: wrap; }
   .ribbon-wrap.s6 .ribbon .prep-time, .ribbon-wrap.s6 .ribbon.compact .prep-time { min-width: 21px; font-size: 9.5px; }
   .ribbon-wrap.s6 .ribbon .prep, .ribbon-wrap.s6 .ribbon.compact .prep { padding: 0 0 0 2px; }
   .ribbon-wrap.s6 .ribbon .prep-group, .ribbon-wrap.s6 .ribbon.compact .prep-group { padding-left: 2px; gap: 1px; }
@@ -709,6 +680,7 @@
     background: #b8b8b8;
   }
   .ribbon.retro .group { border-right: 1px solid #808080; box-shadow: 1px 0 #fff; }
+  .ribbon.retro .prep-group { background: #c0c0c0; border-left: 1px solid #808080; box-shadow: inset 1px 0 #fff; }
   .ribbon.retro .stepper {
     border-radius: 0;
     border-color: #808080 #fff #fff #808080;

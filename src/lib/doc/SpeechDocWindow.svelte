@@ -5,6 +5,8 @@
   import { onMount, onDestroy } from "svelte";
   import SpeechDoc from "./SpeechDoc.svelte";
   import DocSearch from "$lib/search/DocSearch.svelte";
+  import { settings } from "$lib/model/settings.svelte";
+  import { combosLabel } from "$lib/model/keymap";
   import { loadDocContent, saveDocContent } from "./docBridge.svelte";
 
   const docId =
@@ -103,7 +105,7 @@
   <div class="window-bar">
     <span class="title">Speech doc</span>
     <div class="bar-actions">
-      <button class="search-btn" onclick={() => (showSearch = true)}>Find cards (⌘K)</button>
+      <button class="search-btn" onclick={() => (showSearch = true)}>Find cards ({combosLabel(settings.keymap.openDocSearch, settings.isMac)})</button>
       <button class="dock-btn" onclick={dockBack}>⤓ Dock</button>
     </div>
   </div>

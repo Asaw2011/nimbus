@@ -322,7 +322,11 @@
     if (!el || !el.clientWidth) return;
     for (let n = 0; n <= WRAP_STEP; n++) {
       flushSync(() => (topStep = n));
-      if (el.scrollWidth <= el.clientWidth + 1) return;
+      if (el.scrollWidth > el.clientWidth + 1) continue;
+      // The format / tournament may be shortened, but not to a useless "P…".
+      const meta = el.querySelector<HTMLElement>(".meta");
+      if (meta?.clientWidth && meta.clientWidth < Math.min(meta.scrollWidth, 90)) continue;
+      return;
     }
   }
   // A timer, not requestAnimationFrame: rAF is paused while the window isn't
@@ -2217,6 +2221,7 @@
   .topbar.no-meta .meta { display: none; }
   .btn-lbl.off { display: none; }
   .topbar.wrap { flex-wrap: wrap; }
+  .topbar.wrap .spacer { display: none; }
   /* Compact: no round-name/meta, tighter padding + smaller controls, so the
      bar shrinks to just the buttons and gives the flow more vertical room. */
   .topbar.compact {
@@ -2301,6 +2306,7 @@
      With a floor the bar overflows instead, and topStep makes room. While
      you're typing in it, it gets wider still so you can see the whole name. */
   .name-fit { display: inline-grid; min-width: min(14ch, 30vw); max-width: 34ch; flex-shrink: 1; }
+  .name-box.waiting .name-fit { min-width: min(17ch, 30vw); }
   .name-box:focus-within .name-fit { min-width: min(26ch, 45vw); max-width: 48ch; }
   .name-fit > * { grid-area: 1 / 1; }
   .name-sizer {
@@ -2478,7 +2484,7 @@
   }
   /* The manage panel (pages, RFD, import, save): a third of the flow width. */
   .manage-pane {
-    flex: 0 0 33.333%; min-width: 300px; max-width: 520px;
+    flex: 0 1 33.333%; min-width: min(270px, 50%); max-width: 520px;
     position: relative; display: flex; flex-direction: column; min-height: 0;
     border-right: 1px solid var(--border);
     background: var(--bg);
@@ -2501,9 +2507,11 @@
     font-family: inherit; cursor: pointer;
   }
   .no-page-btn:hover { border-color: var(--accent); }
+  /* ⚠ The flow keeps a floor and the side panels give way. With min-width: 0,
+     the RFD and the speech doc together squeezed it to a 60px sliver. */
   .flow-pane {
     flex: 1;
-    min-width: 0;
+    min-width: min(280px, 45%);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -2537,11 +2545,11 @@
   .doc-divider:hover { background: var(--accent); }
   .doc-divider:hover::before { background: #fff; }
   .doc-pane {
-    flex-shrink: 0;
+    flex-shrink: 1;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    min-width: 240px;
+    min-width: min(240px, 50%);
     position: relative;
   }
   .doc-pane.drag-over::after {

@@ -501,16 +501,21 @@ fn export_to_downloads(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-// WebView2 handles zoom gestures itself and never forwards them to the page.
-// There are TWO separate switches for that, and only one of them covers pinch:
+// Zoom gestures on Windows. WebView2 has TWO switches, and they work differently:
 //
-//   IsZoomControlEnabled — Ctrl + mouse wheel.
-//   IsPinchZoomEnabled   — touchpad / touchscreen pinch ("page scale" zoom).
+//   IsZoomControlEnabled — Ctrl + mouse wheel and Ctrl +/-. Off: the page still
+//       gets those events, WebView2 just doesn't zoom by itself.
+//   IsPinchZoomEnabled   — touchpad / touchscreen pinch. It must be ON: when it
+//       is off the pinch is thrown away and the page is told NOTHING. On, a
+//       touchpad pinch arrives as ctrl+wheel (src/lib/util/pinch.ts), and
+//       `guardPageZoom` there stops it magnifying the whole window.
 //
-// We only turned off the first, which is why Ctrl+scroll reached our handler but
-// a touchpad pinch never did. Both go off so the page owns every zoom gesture.
+// wry turns both off when it creates the webview, and a change only counts if it
+// is made before the first page loads - on_page_load is already too late. So
+// this runs from a plugin's on_webview_ready. (Checked 2026-12-11 with injected
+// touchpad pinches: off = 0 events, on = one per frame.)
 #[cfg(windows)]
-fn disable_webview_zoom_control(win: &tauri::Webview) {
+fn own_zoom_gestures<R: tauri::Runtime>(win: &tauri::Webview<R>) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings5;
     use windows::core::Interface;
 
@@ -521,11 +526,22 @@ fn disable_webview_zoom_control(win: &tauri::Webview) {
                 // IsPinchZoomEnabled lives on the Settings5 interface, so it has
                 // to be queried for; older runtimes simply won't have it.
                 if let Ok(s5) = settings.cast::<ICoreWebView2Settings5>() {
-                    let _ = s5.SetIsPinchZoomEnabled(false);
+                    let _ = s5.SetIsPinchZoomEnabled(true);
                 }
             }
         }
     });
+}
+
+/// Applies the zoom switches to EVERY webview the moment it exists, including
+/// the pop-out windows JS creates later.
+fn zoom_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("nimbus-zoom")
+        .on_webview_ready(|_webview| {
+            #[cfg(windows)]
+            own_zoom_gestures(&_webview);
+        })
+        .build()
 }
 
 /// ⛔ "---" must stay "---" (Verbatim separator: 1NC---K, Adv---Costs).
@@ -609,13 +625,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         // Remember a .nimbus file passed on the command line (Windows/Linux).
         .manage(PendingFile(Mutex::new(file_from_args())))
-        // Runs for EVERY webview, including the pop-out speech-doc windows that
-        // are created later from JS — those never got the zoom settings at all,
-        // since setup() only ever saw the main window.
-        .on_page_load(|_webview, _payload| {
-            #[cfg(windows)]
-            disable_webview_zoom_control(_webview);
-        })
+        .plugin(zoom_plugin())
         .setup(|app| {
             migrate_old_data(app.handle());
             // Register Nimbus as a CardMirror "flow app": a queue plus a loopback

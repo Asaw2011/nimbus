@@ -219,6 +219,17 @@
   color-scheme: light;
 }
 
+/* A touchscreen pinch must not magnify the whole window (see guardPageZoom). */
+html {
+  touch-action: pan-x pan-y;
+}
+
+/* Windows gives buttons and fields Arial unless told otherwise, so labels were
+   Arial next to Segoe text. :where() = any component style still wins. */
+:where(button, input, select, textarea) {
+  font-family: inherit;
+}
+
 body {
   margin: 0;
   background: var(--bg);

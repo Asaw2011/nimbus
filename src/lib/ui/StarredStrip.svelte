@@ -41,6 +41,32 @@
   });
 
   let open = $state(true);
+
+  // Too many chips to fit: they scroll sideways (wheel or trackpad), and the
+  // cut-off edge fades instead of showing a scrollbar over the chips.
+  let chipsEl = $state<HTMLDivElement | null>(null);
+  let fadeL = $state(false);
+  let fadeR = $state(false);
+  function measureFade() {
+    const el = chipsEl;
+    if (!el) return;
+    fadeL = el.scrollLeft > 2;
+    fadeR = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+  }
+  function onWheel(e: WheelEvent) {
+    // ctrl+wheel is a pinch / zoom, not a scroll.
+    if (!chipsEl || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    chipsEl.scrollLeft += e.deltaY;
+  }
+  $effect(() => {
+    const el = chipsEl;
+    void stars.length;
+    if (!el) return;
+    const ro = new ResizeObserver(measureFade);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  });
   const nStar = $derived(stars.filter((s) => s.kind === "starred").length);
   const nImpact = $derived(stars.length - nStar);
 
@@ -54,10 +80,10 @@
 {#if stars.length}
   <div class="starred" class:bottom role="region" aria-label="Starred on other pages">
     <button class="toggle" onclick={() => (open = !open)} title={open ? "Hide" : "Show"}>
-      {#if nStar}<span class="star">★</span> {nStar} starred{/if}{#if nStar && nImpact} · {/if}{#if nImpact}<span class="imp">!</span> {nImpact} {nImpact === 1 ? "impact" : "impacts"}{/if} on other pages <span class="caret">{open ? "▾" : "▸"}</span>
+      {#if nStar}<span class="star">★</span> {nStar} starred{/if}{#if nStar && nImpact}{" · "}{/if}{#if nImpact}<span class="imp">!</span> {nImpact} {nImpact === 1 ? "impact" : "impacts"}{/if} on other pages <span class="caret">{open ? "▾" : "▸"}</span>
     </button>
     {#if open}
-      <div class="chips">
+      <div class="chips" class:fade-l={fadeL} class:fade-r={fadeR} bind:this={chipsEl} onscroll={measureFade} onwheel={onWheel}>
         {#each stars as st (st.key)}
           <span class="chip">
             <button class="go" class:impact={st.kind === "impact"} onclick={() => onjump(st.sheetId, st.row, st.col)} title="Go to {st.page}{st.speech ? ` · ${st.speech}` : ''}">
@@ -107,8 +133,14 @@
     gap: 6px;
     overflow-x: auto;
     min-width: 0;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+    --l: 0px;
+    --r: 0px;
+    mask-image: linear-gradient(to right, transparent, #000 var(--l), #000 calc(100% - var(--r)), transparent);
   }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips.fade-l { --l: 28px; }
+  .chips.fade-r { --r: 28px; }
   .chip {
     display: inline-flex;
     align-items: center;

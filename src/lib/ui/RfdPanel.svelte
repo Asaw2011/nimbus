@@ -211,7 +211,7 @@
 
 <style>
   .rfd-pane {
-    width: 380px; flex-shrink: 0; min-width: 0;
+    width: 380px; flex-shrink: 1; min-width: min(220px, 50%);
     display: flex; flex-direction: column;
     border-left: 1px solid var(--border);
     background: var(--bg);
@@ -267,10 +267,12 @@
   .ballot-top {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
   }
   .ballot-judge {
-    flex: 1;
+    flex: 1 1 110px;
+    min-width: 0;
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);

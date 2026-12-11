@@ -30,9 +30,35 @@ export interface PinchOpts {
  *  ±100–120 while a touchpad pinch reports ±1–5; without this cap one notch
  *  jumped straight to the zoom limit instead of stepping. */
 const MAX_STEP_PX = 60;
-/** Scale per pixel of delta. A capped wheel notch ≈ 1.16×, a touchpad tick
- *  ≈ 1.008× - coarse input steps visibly, fine input stays smooth. */
+/** Scale per pixel of delta with the Ctrl key held. A capped wheel notch ≈
+ *  1.16× - coarse input steps visibly, fine input stays smooth. */
 const SCALE_PER_PX = 0.0025;
+/** Scale per pixel for a touchpad pinch. Chromium reports a pinch as
+ *  -100·ln(scale), so 0.01 makes the zoom follow the fingers exactly. */
+const PINCH_SCALE_PER_PX = 0.01;
+
+/** Is the real Ctrl key down? A touchpad pinch also says `ctrlKey`, but with no
+ *  key press behind it - the only way to tell the two apart. */
+let ctrlDown = false;
+if (typeof window !== "undefined") {
+  const onKey = (e: KeyboardEvent) => { ctrlDown = e.ctrlKey; };
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("keyup", onKey, true);
+  window.addEventListener("blur", () => { ctrlDown = false; });
+}
+
+/**
+ * Stop a pinch from magnifying the whole window, toolbars and all. Every window
+ * needs this: the desktop app has to leave the webview's pinch ON for the page
+ * to hear about it at all (see own_zoom_gestures in src-tauri/src/lib.rs).
+ * Surfaces with `use:pinchZoom` still zoom. Touchscreens are covered by the
+ * `touch-action` on html in theme.css.
+ */
+export function guardPageZoom(): () => void {
+  const stop = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
+  window.addEventListener("wheel", stop, { passive: false, capture: true });
+  return () => window.removeEventListener("wheel", stop, { capture: true });
+}
 
 /** Wheel delta in pixels, whatever unit the device reports it in. */
 function deltaPx(e: WheelEvent): number {
@@ -43,8 +69,9 @@ function deltaPx(e: WheelEvent): number {
 
 /** The zoom factor for one wheel/pinch event, with the step capped. */
 function wheelFactor(e: WheelEvent): number {
-  const px = Math.max(-MAX_STEP_PX, Math.min(MAX_STEP_PX, deltaPx(e)));
-  return Math.exp(-px * SCALE_PER_PX);
+  const px = deltaPx(e) * (ctrlDown ? SCALE_PER_PX : PINCH_SCALE_PER_PX);
+  const max = MAX_STEP_PX * SCALE_PER_PX;
+  return Math.exp(-Math.max(-max, Math.min(max, px)));
 }
 
 export function pinchZoom(node: HTMLElement, opts: PinchOpts) {
@@ -52,11 +79,15 @@ export function pinchZoom(node: HTMLElement, opts: PinchOpts) {
   const clamp = (z: number) => Math.min(o.max ?? 2.5, Math.max(o.min ?? 0.5, z));
 
   let commitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The zoom mid-gesture, unrounded. Settings round to whole percents, so a
+   *  slow pinch (under half a percent a frame) would otherwise never move. */
+  let live: number | null = null;
   /** Persist once the gesture settles rather than on every frame. */
   const settle = () => {
     if (commitTimer) clearTimeout(commitTimer);
     commitTimer = setTimeout(() => {
       commitTimer = null;
+      live = null;
       o.commit();
     }, 250);
   };
@@ -65,7 +96,10 @@ export function pinchZoom(node: HTMLElement, opts: PinchOpts) {
   const onWheel = (e: WheelEvent) => {
     if (!e.ctrlKey) return; // a real pinch; plain scroll is left alone
     e.preventDefault();
-    o.set(clamp(o.get() * wheelFactor(e)));
+    const now = o.get();
+    const from = live !== null && Math.abs(live - now) < 0.01 ? live : now;
+    live = clamp(from * wheelFactor(e));
+    o.set(live);
     settle();
   };
 

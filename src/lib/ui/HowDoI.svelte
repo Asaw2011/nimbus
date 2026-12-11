@@ -114,8 +114,8 @@
     <table>
       <tbody>
         <tr><td><kbd>↵</kbd> / <kbd>↑↓</kbd></td><td>Move down / up a row</td></tr>
-        <tr><td><kbd>Tab</kbd> / <kbd>⇧Tab</kbd></td><td>Next / previous speech</td></tr>
-        <tr><td><kbd>⇧↵</kbd></td><td>New line inside a cell</td></tr>
+        <tr><td><kbd>Tab</kbd> / <kbd>{mac ? "⇧Tab" : "Shift+Tab"}</kbd></td><td>Next / previous speech</td></tr>
+        <tr><td><kbd>{mac ? "⇧↵" : "Shift+Enter"}</kbd></td><td>New line inside a cell</td></tr>
         <tr><td><kbd>{combosLabel(km.insertRowBelow, mac)}</kbd></td><td>Insert row below</td></tr>
         <tr><td><kbd>{combosLabel(km.insertRowAbove, mac)}</kbd></td><td>Insert row above</td></tr>
         <tr><td><kbd>{combosLabel(km.insertRow3Below, mac)}</kbd></td><td>Insert 3 rows below</td></tr>
@@ -135,10 +135,10 @@
         <tr><td><kbd>{combosLabel(km.markCard, mac)}</kbd></td><td>Mark card (ink color)</td></tr>
         <tr><td><kbd>{combosLabel(km.sendCellsToDoc, mac)}</kbd></td><td>Send cell(s) to the speech doc</td></tr>
         <tr><td><kbd>{combosLabel(km.sendRowToDoc, mac)}</kbd></td><td>Send the whole speech to the doc</td></tr>
-        <tr><td><kbd>{mac ? "⌘" : "Ctrl"}1–9</kbd></td><td>Jump to sheet</td></tr>
+        <tr><td><kbd>{mac ? "⌘" : "Ctrl+"}1–9</kbd></td><td>Jump to sheet</td></tr>
         <tr><td><kbd>{combosLabel(km.prevSheet, mac)}</kbd> / <kbd>{combosLabel(km.nextSheet, mac)}</kbd></td><td>Previous / next sheet</td></tr>
         <tr><td><kbd>{combosLabel(km.moveSheetLeft, mac)}</kbd> / <kbd>{combosLabel(km.moveSheetRight, mac)}</kbd></td><td>Move sheet left / right</td></tr>
-        <tr><td><kbd>{mac ? "⌘" : "Ctrl"}C</kbd> / <kbd>{mac ? "⌘" : "Ctrl"}V</kbd></td><td>Copy / paste cells (Excel-style)</td></tr>
+        <tr><td><kbd>{mac ? "⌘" : "Ctrl+"}C</kbd> / <kbd>{mac ? "⌘" : "Ctrl+"}V</kbd></td><td>Copy / paste cells (Excel-style)</td></tr>
         <tr><td><kbd>{combosLabel(km.openDocSearch, mac)}</kbd></td><td>Doc Search (search prep files)</td></tr>
         <tr><td><kbd>{combosLabel(km.toggleDoc, mac)}</kbd></td><td>Speech doc</td></tr>
         <tr><td><kbd>{combosLabel(km.toggleSpread, mac)}</kbd></td><td>Spread view (tabs toggle sheets)</td></tr>
