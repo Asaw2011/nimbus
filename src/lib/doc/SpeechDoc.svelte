@@ -1,6 +1,18 @@
+<script module lang="ts">
+  /** Where you were in each doc: the card at the top of the pane and how far
+   *  into it. Module-level, so it survives closing and reopening the pane. An
+   *  index, not a scroll distance: off-screen cards are only estimated heights,
+   *  so a pixel offset lands somewhere else every time. */
+  interface Place { index: number; offset: number }
+  const places = new Map<string, Place>();
+  /** The outline as you left it in each doc: what's folded, and the last of
+   *  P / H / B / A you picked. */
+  const outlines = new Map<string, { folded: Set<string>; level: number }>();
+</script>
+
 <script lang="ts">
-  import { onDestroy } from "svelte";
-  import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
+  import { onDestroy, untrack } from "svelte";
+  import { EditorState, TextSelection, type Command, type Transaction } from "prosemirror-state";
   import { EditorView } from "prosemirror-view";
   import { toggleMark, setBlockType, baseKeymap, chainCommands } from "prosemirror-commands";
   // CardMirror's authoritative tag/analytic boundary editing (ported from
@@ -16,20 +28,39 @@
   // a card is auto-absorbed into it as a card_body, so bodies stay bound to
   // their card instead of clumping loose at doc level. A heading breaks the zone.
   import { absorbPlugin } from "$lib/cardmirror/editor/absorb-plugin";
+  import { condenseMerge, uncondense } from "$lib/cardmirror/editor/condense";
+  import { createReference } from "$lib/cardmirror/editor/create-reference";
   import { keymap } from "prosemirror-keymap";
   import { history, undo, redo } from "prosemirror-history";
-  import { Fragment, Slice, type Node as PMNode } from "prosemirror-model";
+  import { DOMSerializer, Fragment, Slice, Node as PMNodeClass, type Node as PMNode } from "prosemirror-model";
   import type { DocNode, DocRun } from "$lib/docx/parse";
   import { doing, mark as markJob } from "$lib/model/activity";
   import { cardmirrorSchema as schema, nodesFromDocNode } from "$lib/cardmirror/adapter";
-  import { readModePlugin, readModeKey } from "./readMode";
-  import { searchPlugin, searchKey } from "./docSearch";
+  import { allowInRead, isReading, readModeKey, readModePlugin } from "./readMode";
+  import {
+    childPos, headingJump, markerTr, moveUnit, sectionEnd, shrinkTr, spokenAtCursor, spokenInDoc,
+    isRed, toggleHighlightTr, topLevelRank, wordAtCursor,
+  } from "./cardTools";
+  import { HEADING_TYPE_NAMES, newHeadingId } from "$lib/cardmirror/schema/ids";
+  import { searchPlugin, searchKey, findMatches, replaceAllTr, type FindOpts, type SearchMeta, type Span } from "./docSearch";
+  import { docJSONText } from "./docText";
+  import { spellHerePlugin } from "./spellHere";
+  import { numberingPlugin, computeNumbering, glyph, cardsInScope, setRoleTr, toggleRestartTr, bakeNumbers } from "./numbering";
+  import { copyPreviousCite } from "./prevCite";
+  import type { RawJSON } from "$lib/model/blobs";
+  import { docShare } from "./share/hub.svelte";
+  import { peerCursorPlugin, peerCursorTr } from "./share/peerCursors";
+  import { Guest, SHARE_META, diffSteps, type Cur, type Party, type Target } from "./share/sync";
+  import { insertBlocks, wholeBlocks } from "./wholeBlocks";
+  import { copyHtml, copyOpsToClipboard } from "./cmClipboard";
   import { settings } from "$lib/model/settings.svelte";
   import { store } from "$lib/model/round.svelte";
-  import { matchesAny, comboLabel, type ActionId } from "$lib/model/keymap";
+  import { matchesAny, comboLabel, combosLabel, type ActionId } from "$lib/model/keymap";
   import { pinchZoom } from "$lib/util/pinch";
+  import { fitRows, rowCount, setStep } from "$lib/util/fitbar";
   import QuickCards from "./QuickCards.svelte";
   import "$lib/cardmirror/cardmirror.css";
+  import "./docSkins.css";
 
   /** One line for the flow (doc → flow, Alt+Z). */
   type FlowLine = { text: string; kind: "card" | "analytic" | null };
@@ -87,10 +118,13 @@
    *  document position: positions shift on every keystroke, so a collapse set
    *  keyed by them came apart the moment you typed above a collapsed heading and
    *  the whole tree sprang open. `pos` is still carried for scroll-to. */
-  interface OutlineItem { key: string; pos: number; level: number; text: string; }
-  let outline = $state<OutlineItem[]>([]);
-  let showOutline = $state(true);
+  interface OutlineItem { key: string; pos: number; level: number; text: string; num?: string; }
+  let outline = $state.raw<OutlineItem[]>([]);
+  let showOutline = $state(
+    typeof localStorage === "undefined" || localStorage.getItem("doc.outline") !== "off",
+  );
   let collapsedOutline = $state<Set<string>>(new Set());
+  let outlineLevel = $state(0);
 
   // Visible outline honouring collapsed ancestors, with a hasKids flag.
   const visibleOutline = $derived.by(() => {
@@ -105,6 +139,383 @@
       if (collapsedOutline.has(it.key)) hideLevel = it.level;
     });
     return res;
+  });
+
+  /** The heading you're in: the last one at or above the cursor that's showing. */
+  const currentKey = $derived.by(() => {
+    void selTick;
+    if (!view) return "";
+    const at = view.state.selection.from;
+    let key = "";
+    for (const it of visibleOutline) {
+      if (it.pos > at) break;
+      key = it.key;
+    }
+    return key;
+  });
+  // Keep it in sight as you move through the doc.
+  $effect(() => {
+    if (!currentKey || !outlineEl) return;
+    const row = outlineEl.querySelector<HTMLElement>(".outline-row.cur");
+    if (!row) return;
+    const box = outlineEl.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    const head = (outlineEl.querySelector(".outline-head") as HTMLElement | null)?.offsetHeight ?? 0;
+    if (r.top < box.top + head || r.bottom > box.bottom) row.scrollIntoView({ block: "nearest" });
+  });
+
+  /** Heading search, in the outline's own header. */
+  let outlineFind = $state<string | null>(null);
+  let outlineFindEl = $state<HTMLInputElement>();
+  const outlineMatches = $derived.by(() => {
+    const q = outlineFind?.trim().toLowerCase();
+    if (!q) return null;
+    return outline.filter((it) => it.text.toLowerCase().includes(q)).map((it) => ({ ...it, hasKids: false }));
+  });
+  /** A one-letter search can match thousands of headings; draw the first few
+   *  hundred and say how many more there are. */
+  const OUTLINE_FIND_SHOW = 300;
+  function openOutlineFind() {
+    outlineFind = outlineFind == null ? "" : null;
+    if (outlineFind != null) setTimeout(() => outlineFindEl?.focus(), 0);
+  }
+  function outlineFindKey(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      outlineFind = null;
+      view?.focus();
+    } else if (e.key === "Enter" && outlineMatches?.length) {
+      e.preventDefault();
+      scrollToPos(outlineMatches[0].pos);
+    }
+  }
+
+  // ── drag in the outline: move a heading with everything under it ──────
+  // Like CardMirror's nav pane: a pocket, hat or block carries its whole
+  // section; a card or analytic moves alone. It can land only between rows of
+  // its own level or higher (a block never lands between two cards), or at the
+  // end. Hold Ctrl (or Alt) when you let go to copy instead. One undo step.
+  interface Slot { el: HTMLElement; index: number; }
+  let drag = $state<{ ranges: [number, number][]; level: number; y0: number; on: boolean; at: Slot | null; copy: boolean } | null>(null);
+  let dropY = $state(0);
+  let dragSlots: Slot[] = [];
+  let dragClickBlock = false;
+  let dragScroll = 0;
+  let dragRaf = 0;
+  let dragLastY = 0;
+
+  function outlineDown(e: PointerEvent, item: OutlineItem) {
+    if (e.button !== 0 || outlineMatches || readMode || !view) return;
+    const doc = view.state.doc;
+    if (item.pos >= doc.content.size) return;
+    // A picked row drags every picked row with it.
+    const group = picked.has(item.key) && picked.size > 1 ? pickedItems : [item];
+    const ranges = rangesOf(group);
+    if (!ranges.length) return;
+    const level = Math.min(...group.map((it) => it.level));
+    drag = { ranges, level, y0: e.clientY, on: false, at: null, copy: false };
+    window.addEventListener("pointermove", outlineDragMove);
+    window.addEventListener("pointerup", outlineDragUp);
+    window.addEventListener("keydown", outlineDragKey, true);
+  }
+  function startOutlineDrag() {
+    if (!drag || !view || !outlineEl) return;
+    const doc = view.state.doc;
+    const rows = outlineEl.querySelectorAll<HTMLElement>(".outline-row");
+    const items = visibleOutline;
+    dragSlots = [];
+    for (let k = 0; k < rows.length && k < items.length; k++) {
+      const it = items[k];
+      if (it.level > drag.level || it.pos >= doc.content.size) continue;
+      const index = doc.resolve(it.pos).index(0);
+      if (drag.ranges.some(([a, b]) => index > a && index < b)) continue; // not inside itself
+      dragSlots.push({ el: rows[k], index });
+    }
+    drag.on = true;
+    document.body.classList.add("outline-dragging");
+    dragRaf = requestAnimationFrame(dragTick);
+  }
+  /** The slot nearest the pointer; the last one also stands for "the end". */
+  function nearestSlot(y: number): { slot: Slot | null } {
+    if (!outlineEl) return { slot: null };
+    let best: Slot | null = null;
+    let bestD = Infinity;
+    for (const s of dragSlots) {
+      const r = s.el.getBoundingClientRect();
+      const d = Math.abs(y - r.top);
+      if (d < bestD) { bestD = d; best = s; }
+    }
+    // Below the last row: the end of the doc.
+    const rows = outlineEl.querySelectorAll<HTMLElement>(".outline-row");
+    const last = rows[rows.length - 1];
+    if (last) {
+      const bottom = last.getBoundingClientRect().bottom;
+      if (Math.abs(y - bottom) < bestD) best = { el: last, index: view!.state.doc.childCount };
+    }
+    return { slot: best };
+  }
+  function outlineDragMove(e: PointerEvent) {
+    if (!drag) return;
+    if (!drag.on) {
+      if (Math.abs(e.clientY - drag.y0) < 5) return;
+      startOutlineDrag();
+    }
+    dragLastY = e.clientY;
+    drag.copy = e.ctrlKey || e.altKey;
+    placeDrop();
+    // Near the top or bottom edge, the outline scrolls.
+    const box = outlineEl!.getBoundingClientRect();
+    const edge = 28;
+    dragScroll = e.clientY < box.top + edge ? -1 : e.clientY > box.bottom - edge ? 1 : 0;
+  }
+  function placeDrop() {
+    if (!drag || !outlineEl) return;
+    const { slot } = nearestSlot(dragLastY);
+    drag.at = slot;
+    // From the row itself, so it lines up under any zoom.
+    if (slot) dropY = slot.el.offsetTop + (slot.index === view!.state.doc.childCount ? slot.el.offsetHeight : 0);
+  }
+  function dragTick() {
+    if (!drag?.on) return;
+    if (dragScroll && outlineEl) {
+      outlineEl.scrollTop += dragScroll * 12;
+      placeDrop();
+    }
+    dragRaf = requestAnimationFrame(dragTick);
+  }
+  function endOutlineDrag() {
+    window.removeEventListener("pointermove", outlineDragMove);
+    window.removeEventListener("pointerup", outlineDragUp);
+    window.removeEventListener("keydown", outlineDragKey, true);
+    cancelAnimationFrame(dragRaf);
+    document.body.classList.remove("outline-dragging");
+    dragScroll = 0;
+    dragSlots = [];
+    drag = null;
+  }
+  function outlineDragKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && drag) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (drag.on) dragClickBlock = true;
+      endOutlineDrag();
+    }
+  }
+  function outlineDragUp(e: PointerEvent) {
+    const d = drag;
+    if (!d) return;
+    if (d.on) {
+      dragClickBlock = true;
+      setTimeout(() => (dragClickBlock = false), 0);
+      if (d.at) moveRanges(d.ranges, d.at.index, e.ctrlKey || e.altKey);
+    }
+    endOutlineDrag();
+  }
+  /** Fresh ids on every heading in a copy, so the outline can tell them apart. */
+  function freshIds(frag: Fragment): Fragment {
+    const out: PMNode[] = [];
+    frag.forEach((n) => {
+      if (n.isText) { out.push(n); return; }
+      const attrs = HEADING_TYPE_NAMES.has(n.type.name) ? { ...n.attrs, id: newHeadingId() } : n.attrs;
+      out.push(n.type.create(attrs, freshIds(n.content), n.marks));
+    });
+    return Fragment.from(out);
+  }
+  /** Top-level index ranges [a, b) of these rows' sections, in doc order,
+   *  with overlaps (a block inside a picked hat) merged. */
+  function rangesOf(items: OutlineItem[]): [number, number][] {
+    if (!view) return [];
+    const doc = view.state.doc;
+    const rs: [number, number][] = [];
+    for (const it of items) {
+      if (it.pos >= doc.content.size) continue;
+      const i = doc.resolve(it.pos).index(0);
+      rs.push([i, sectionEnd(doc, i)]);
+    }
+    rs.sort((x, y) => x[0] - y[0]);
+    const out: [number, number][] = [];
+    for (const r of rs) {
+      const last = out[out.length - 1];
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+      else out.push([r[0], r[1]]);
+    }
+    return out;
+  }
+  /** The nodes in these ranges, as one fragment. */
+  function rangeContent(doc: PMNode, ranges: [number, number][]): Fragment {
+    let frag = Fragment.empty;
+    for (const [a, b] of ranges) frag = frag.append(doc.slice(childPos(doc, a), childPos(doc, b)).content);
+    return frag;
+  }
+  /** Move (or copy) the sections in `ranges` to sit before top-level node `at`.
+   *  One undo step. */
+  function moveRanges(ranges: [number, number][], at: number, copy: boolean) {
+    if (!view || !ranges.length) return;
+    const doc = view.state.doc;
+    if (!copy && ranges.length === 1 && at >= ranges[0][0] && at <= ranges[0][1]) return; // onto itself
+    if (!copy && ranges.some(([a, b]) => at > a && at < b)) return;
+    const where = childPos(doc, at);
+    const content = rangeContent(doc, ranges);
+    const tr = view.state.tr;
+    let start: number;
+    if (copy) {
+      tr.insert(where, freshIds(content));
+      start = where;
+    } else {
+      for (let k = ranges.length - 1; k >= 0; k--) tr.delete(childPos(doc, ranges[k][0]), childPos(doc, ranges[k][1]));
+      start = tr.mapping.map(where, -1);
+      tr.insert(start, content);
+    }
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(start + 1, tr.doc.content.size))));
+    view.dispatch(tr);
+    view.focus();
+    scheduleOutline();
+    const index = view.state.doc.resolve(start).index(0);
+    goToPlace({ index, offset: HEADROOM });
+  }
+
+  // ── picking rows: Ctrl-click adds one, Shift-click a run ─────────
+  let picked = $state<Set<string>>(new Set());
+  let pickAnchor = "";
+  /** Picked rows still in the outline, in doc order. */
+  const pickedItems = $derived(picked.size ? outline.filter((it) => picked.has(it.key)) : []);
+  function outlineClick(e: MouseEvent, item: OutlineItem) {
+    if (dragClickBlock) return;
+    const list = outlineMatches?.slice(0, OUTLINE_FIND_SHOW) ?? visibleOutline;
+    if (e.shiftKey && pickAnchor) {
+      const a = list.findIndex((it) => it.key === pickAnchor);
+      const b = list.findIndex((it) => it.key === item.key);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        picked = new Set(list.slice(lo, hi + 1).map((it) => it.key));
+        return;
+      }
+    }
+    if (e.ctrlKey || e.metaKey) {
+      const next = new Set(picked);
+      // The first Ctrl-click keeps the row you were on, like a file list.
+      if (!next.size && pickAnchor && pickAnchor !== item.key && list.some((it) => it.key === pickAnchor)) next.add(pickAnchor);
+      if (next.has(item.key)) next.delete(item.key); else next.add(item.key);
+      picked = next;
+      pickAnchor = item.key;
+      return;
+    }
+    picked = new Set();
+    pickAnchor = item.key;
+    scrollToPos(item.pos);
+  }
+
+  // ── right-click a heading: act on it and everything under it ──────
+  let ctx = $state<{ x: number; y: number; items: OutlineItem[] } | null>(null);
+  function outlineMenu(e: MouseEvent, item: OutlineItem) {
+    e.preventDefault();
+    if (readMode || !view) return;
+    if (!picked.has(item.key)) { picked = new Set([item.key]); pickAnchor = item.key; }
+    const items = pickedItems.length ? pickedItems : [item];
+    // Keep it on screen; the menu is about 330 px tall.
+    ctx = { x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 340), items };
+  }
+  function closeCtx() { ctx = null; }
+  const ctxCards = $derived(ctx ? ctx.items.filter((it) => it.level === 4) : []);
+  const ctxWhat = $derived(!ctx ? "" : ctx.items.length > 1 ? `${ctx.items.length} sections` : ctx.items[0].level === 4 ? "card" : "section");
+  /** Put whole sections on the clipboard the way CardMirror does, so they
+   *  paste back as headings and cards (here, in CardMirror, or in Word). */
+  async function copySections(items: OutlineItem[]): Promise<boolean> {
+    if (!view) return false;
+    const frag = rangeContent(view.state.doc, rangesOf(items));
+    if (!frag.size) return false;
+    const box = document.createElement("div");
+    box.setAttribute("data-pm-slice", "0 0 []");
+    box.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(frag));
+    const text: string[] = [];
+    frag.forEach((n) => text.push(n.textBetween(0, n.content.size, "\n")));
+    return copyHtml(box.outerHTML, text.join("\n"));
+  }
+  function deleteSections(items: OutlineItem[]) {
+    if (!view) return;
+    const ranges = rangesOf(items);
+    if (!ranges.length) return;
+    const doc = view.state.doc;
+    const tr = view.state.tr;
+    for (let k = ranges.length - 1; k >= 0; k--) tr.delete(childPos(doc, ranges[k][0]), childPos(doc, ranges[k][1]));
+    view.dispatch(tr);
+    picked = new Set();
+    scheduleOutline();
+    const n = ranges.reduce((s, [a, b]) => s + b - a, 0);
+    flash(`Deleted ${items.length > 1 ? items.length + " sections" : "it"} (${n.toLocaleString()} paragraph${n === 1 ? "" : "s"})`, true);
+  }
+  async function ctxDo(what: "copy" | "cut" | "delete" | "dup" | "select" | "num" | "sub" | "level" | "open" | "close") {
+    const c = ctx;
+    ctx = null;
+    if (!c || !view) return;
+    const items = c.items;
+    if (what === "copy" || what === "cut") {
+      const ok = await copySections(items);
+      if (!ok) { flash("Couldn't copy - try again"); return; }
+      if (what === "cut") deleteSections(items);
+      else flash(items.length > 1 ? `Copied ${items.length} sections` : "Copied");
+    } else if (what === "delete") deleteSections(items);
+    else if (what === "dup") {
+      const ranges = rangesOf(items);
+      moveRanges(ranges, ranges[ranges.length - 1][1], true);
+    } else if (what === "select") {
+      const ranges = rangesOf(items);
+      const doc = view.state.doc;
+      const a = childPos(doc, ranges[0][0]);
+      const b = childPos(doc, ranges[ranges.length - 1][1]);
+      view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(a), doc.resolve(b))));
+      view.focus();
+    } else if (what === "num" || what === "sub") {
+      const tr = setRoleTr(view.state, ctxCards.map((it) => it.pos), what === "num" ? "number" : "sub");
+      if (tr) view.dispatch(tr);
+    } else if (what === "level") collapseOutlineTo(items[0].level);
+    else {
+      // Open or fold everything under it.
+      const next = new Set(collapsedOutline);
+      const doc = view.state.doc;
+      for (const [a, b] of rangesOf(items)) {
+        const from = childPos(doc, a), to = childPos(doc, b);
+        outline.forEach((it, i) => {
+          const kid = outline[i + 1];
+          if (it.pos < from || it.pos >= to || !kid || kid.level <= it.level) return;
+          if (what === "open") next.delete(it.key); else next.add(it.key);
+        });
+      }
+      collapsedOutline = next;
+    }
+  }
+  function outlineKey(e: KeyboardEvent) {
+    if (outlineFind != null && e.target === outlineFindEl) return;
+    const items = pickedItems;
+    if (e.key === "Escape" && picked.size) { e.preventDefault(); picked = new Set(); return; }
+    if (!items.length || readMode) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteSections(items); }
+    else if (mod && e.key.toLowerCase() === "c") { e.preventDefault(); ctx = { x: 0, y: 0, items }; void ctxDo("copy"); }
+    else if (mod && e.key.toLowerCase() === "x") { e.preventDefault(); ctx = { x: 0, y: 0, items }; void ctxDo("cut"); }
+  }
+
+  // ── find matches per outline row ────────────────────────────────
+  /** How many find matches sit under each row you can see (up to the next
+   *  row), so a folded hat still says it has hits. */
+  const hitCounts = $derived.by(() => {
+    void selTick;
+    void searchCount;
+    const out = new Map<string, number>();
+    if (!view || !searchOpen || outlineMatches) return out;
+    const ms = searchKey.getState(view.state)?.matches;
+    if (!ms?.length) return out;
+    const rows = visibleOutline;
+    const lb = (pos: number) => {
+      let lo = 0, hi = ms.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (ms[mid].from < pos) lo = mid + 1; else hi = mid; }
+      return lo;
+    };
+    for (let i = 0; i < rows.length; i++) {
+      const n = lb(rows[i + 1]?.pos ?? Infinity) - lb(rows[i].pos);
+      if (n) out.set(rows[i].key, n);
+    }
+    return out;
   });
 
   function toggleOutline(key: string) {
@@ -126,6 +537,20 @@
     return saved >= OUTLINE_MIN && saved <= OUTLINE_MAX ? saved : 140;
   }
   let outlineWidth = $state(loadOutlineWidth());
+  // In a narrow pane the outline gets out of the way by itself: docked beside
+  // the page it would leave the cards too thin to read. ☰ then opens it OVER
+  // the page, and it closes again once you pick a heading.
+  let bodyWidth = $state(0);
+  let outlineOver = $state(false);
+  const PAGE_MIN = 330;
+  const outlineFits = $derived(!bodyWidth || bodyWidth - outlineWidth >= PAGE_MIN);
+  const outlineShown = $derived(outlineFits ? showOutline : outlineOver);
+  function toggleOutlinePane() {
+    if (!outlineFits) { outlineOver = !outlineOver; return; }
+    showOutline = !showOutline;
+    try { localStorage.setItem("doc.outline", showOutline ? "on" : "off"); } catch { /* not remembered */ }
+  }
+  $effect(() => { if (outlineFits) outlineOver = false; });
   let outlineEl = $state<HTMLElement>();
   let resizingOutline = $state(false);
   function startOutlineResize(e: PointerEvent) {
@@ -149,9 +574,18 @@
    *  default) is unreadable - pockets + hats is what you actually navigate by.
    *  Applied on open only, so it never re-collapses what you expand while working. */
   const OUTLINE_OPEN_LEVEL = 2;
+  const OUTLINE_ALL = 9;
+
+  function restoreOutline(id: string | null) {
+    const was = id ? outlines.get(id) : undefined;
+    if (!was) { collapseOutlineTo(OUTLINE_OPEN_LEVEL); return; }
+    collapsedOutline = was.folded;
+    outlineLevel = was.level;
+  }
 
   // Collapse the whole outline to a given level (Pocket=1 / Hat=2 / Block=3).
   function collapseOutlineTo(level: number) {
+    outlineLevel = level;
     const next = new Set<string>();
     outline.forEach((it, i) => {
       const child = outline[i + 1];
@@ -180,6 +614,7 @@
     // several headings under one shared key.
     const keyOf = (node: PMNode, pos: number) =>
       (node.attrs?.id as string | null) ?? `@${pos}`;
+    const nums = computeNumbering(view.state.doc);
     view.state.doc.descendants((node, pos) => {
       const lvl = HEADING_LEVEL[node.type.name];
       if (lvl !== undefined) {
@@ -193,58 +628,32 @@
           // "(untitled)" the instant you make a tag/analytic. It appears once
           // you type its text. The id lives on the head (tag/analytic), not the
           // wrapper, so key off that.
-          if (text) items.push({ key: keyOf(head!, pos), pos, level: lvl, text });
+          const l = nums.get(pos);
+          if (text) items.push({ key: keyOf(head!, pos), pos, level: lvl, text, num: l ? glyph(l) : undefined });
           return false;
         }
         const text = node.textContent.trim();
         if (text) items.push({ key: keyOf(node, pos), pos, level: lvl, text });
       }
-      return undefined;
+      // Never walk the letters inside a paragraph: headings are blocks, and a
+      // 5-million-character file has hundreds of thousands of text runs.
+      return node.isTextblock ? false : undefined;
     });
+    const filled = !outline.length && items.length > 0;
     outline = items;
-    spokenWords = countSpokenWords(view.state.doc);
+    // A shared doc opens empty and fills in a moment later.
+    if (filled && mounted) collapseOutlineTo(outlineLevel || OUTLINE_OPEN_LEVEL);
+    spokenWords = spokenInDoc(view.state.doc);
   }
 
   // ── read-time estimate (words read aloud ÷ each reader's wpm) ──────
   let spokenWords = $state(0);
 
-  /** Words that get read aloud: all text inside tag/analytic headings, plus any
-   *  highlighted (or shaded) text anywhere. Mirrors CardMirror's read-time basis
-   *  (tags + analytics + highlights). */
-  function countSpokenWords(doc: PMNode): number {
-    let words = 0;
-    // Counted by hand instead of `s.trim().match(/\S+/g).length` - that built a
-    // trimmed copy AND an array of every word for each text node in the doc,
-    // and this walks the whole document on each rebuild.
-    const wc = (s: string) => {
-      let n = 0;
-      let inWord = false;
-      for (let i = 0; i < s.length; i++) {
-        const c = s.charCodeAt(i);
-        // Same set /\S/ treats as space, for the characters that actually turn
-        // up in .docx text: ASCII whitespace plus NBSP and friends.
-        const ws = c <= 32 || c === 0xa0 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 ||
-          c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
-        if (!ws && !inWord) n++;
-        inWord = !ws;
-      }
-      return n;
-    };
-    const walk = (node: PMNode, spoken: boolean) => {
-      const name = node.type.name;
-      const inSpoken = spoken || name === "tag" || name === "analytic";
-      if (node.isText) {
-        const hl =
-          inSpoken ||
-          node.marks.some((m) => m.type.name === "highlight" || m.type.name === "shading");
-        if (hl) words += wc(node.text ?? "");
-        return;
-      }
-      node.forEach((child) => walk(child, inSpoken));
-    };
-    doc.forEach((n) => walk(n, false));
-    return words;
-  }
+  /** The card (or selection) you're on, so you can see what one card costs. */
+  const here = $derived.by(() => {
+    void selTick;
+    return view ? spokenAtCursor(view.state) : null;
+  });
 
   /** "42:30" from a word count and a words-per-minute pace. */
   function readTime(words: number, wpm: number): string {
@@ -260,25 +669,83 @@
     // Stale entry (doc shrank/changed out from under the outline) → resync the
     // outline so it stops listing things that aren't in the doc anymore.
     if (pos >= state.doc.content.size) { rebuildOutline(); return; }
+    outlineOver = false;
     const clamped = Math.min(pos + 1, state.doc.content.size);
     try {
-      const tr = state.tr.setSelection(TextSelection.near(state.doc.resolve(clamped)));
       // Don't use PM's scrollIntoView - its minimal scroll lands the target at
-      // the BOTTOM edge. Instead scroll the heading to the TOP of the pane, the
-      // way CardMirror's outline jumps work.
-      view.dispatch(tr);
+      // the BOTTOM edge. The heading goes to the TOP of the pane instead,
+      // with a little room above it, the way CardMirror's outline jumps work.
+      view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(clamped))));
       view.focus();
-      requestAnimationFrame(() => {
-        if (!view) return;
-        try {
-          const dom = view.domAtPos(clamped).node;
-          const el = (dom.nodeType === 3 ? dom.parentElement : dom) as HTMLElement | null;
-          el?.scrollIntoView({ block: "start", inline: "nearest" });
-        } catch { /* non-fatal - selection already moved */ }
-      });
+      goToPlace({ index: state.doc.resolve(pos).index(0), offset: HEADROOM });
     } catch { rebuildOutline(); }
   }
-  let applyingExternal = false;
+
+  /** Space left above a heading you jump to, so it isn't jammed against the top. */
+  const HEADROOM = 26;
+
+  // ── keeping your place ───────────────────────────────────────────
+  /** The card at the top of the pane right now. */
+  function currentPlace(): Place | null {
+    const box = view?.dom.closest(".doc-scroll");
+    if (!view || !box || !box.clientHeight) return null;
+    const top = box.getBoundingClientRect().top;
+    const kids = view.dom.children;
+    let lo = 0;
+    let hi = kids.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (kids[mid].getBoundingClientRect().bottom > top + 1) hi = mid; else lo = mid + 1;
+    }
+    return kids[lo] ? { index: lo, offset: kids[lo].getBoundingClientRect().top - top } : null;
+  }
+
+  let placeTimer: ReturnType<typeof setTimeout> | null = null;
+  function stopPlacing() {
+    if (placeTimer) clearTimeout(placeTimer);
+    placeTimer = null;
+  }
+  /** Put top-level child `index` at `offset` from the top of the pane.
+   *
+   *  Off-screen cards are placeholders with an estimated height (see "Off-screen
+   *  cards" in cardmirror.css), and the real ones are only drawn once they come
+   *  near the screen, which moves everything below them. So: aim, let the browser
+   *  draw, look again. Your own scroll or keypress calls it off. */
+  function goToPlace(p: Place) {
+    stopPlacing();
+    const aim = (): boolean => {
+      const box = view?.dom.closest(".doc-scroll") as HTMLElement | null;
+      const el = view?.dom.children[p.index];
+      if (!box || !el) return true;
+      for (let i = 0; i < 4; i++) {
+        const off = el.getBoundingClientRect().top - box.getBoundingClientRect().top - p.offset;
+        if (Math.abs(off) < 2) return i === 0;
+        const was = box.scrollTop;
+        box.scrollTop += off / settings.docZoom;
+        if (box.scrollTop === was) return true; // already at the end of the doc
+      }
+      return false;
+    };
+    aim();
+    let settled = 0;
+    let tries = 0;
+    const again = () => {
+      settled = aim() ? settled + 1 : 0;
+      placeTimer = settled < 3 && ++tries < 14 ? setTimeout(again, 40) : null;
+    };
+    placeTimer = setTimeout(again, 20);
+  }
+  function savePlace() {
+    if (!currentDocId) return;
+    outlines.set(currentDocId, { folded: collapsedOutline, level: outlineLevel });
+    const p = currentPlace();
+    if (p) places.set(currentDocId, p);
+  }
+  function restorePlace(id: string | null) {
+    const p = (id && places.get(id)) || null;
+    if (p) goToPlace(p);
+    else { stopPlacing(); view?.dom.closest(".doc-scroll")?.scrollTo(0, 0); }
+  }
 
   // Per-doc EditorState cache so switching tabs and coming back keeps that doc's
   // full undo history - remounting the editor would throw the history away.
@@ -298,9 +765,111 @@
     }
   }
 
+  // Docs you switched away from stay alive, hidden, so coming back to one is
+  // instant instead of redrawing it (a 5-million-character file took ~0.3 s).
+  // CardMirror keeps a live view per open doc the same way. Capped for memory.
+  const PARK_MAX = 3;
+  const parked = new Map<string, EditorView>();
+
+  /** A doc that isn't on screen: its cached state, or its hidden view's. */
+  function hiddenState(id: string): EditorState | undefined {
+    return stateCache.get(id) ?? parked.get(id)?.state;
+  }
+  /** New state for a doc that isn't on screen; its hidden view follows. */
+  function setHidden(id: string, state: EditorState) {
+    stateCache.set(id, state);
+    const pv = parked.get(id);
+    if (pv && pv.state !== state) pv.updateState(state);
+  }
+  function dropParked(id: string) {
+    const pv = parked.get(id);
+    if (!pv) return;
+    parked.delete(id);
+    const holder = pv.dom.parentElement;
+    pv.destroy();
+    holder?.remove();
+  }
+  /** Put the doc on screen away, keeping it ready. */
+  function park(id: string, v: EditorView) {
+    (v.dom.parentElement as HTMLElement).hidden = true;
+    parked.delete(id);
+    parked.set(id, v);
+    for (const key of [...parked.keys()]) {
+      if (parked.size <= PARK_MAX) break;
+      dropParked(key);
+    }
+  }
+
+  // ── sharing with your partner (share/) ───────────────────────────
+  /** The shares our docs are tied to right now, by doc id. */
+  const tied = new Map<string, { party: Party; target: Target }>();
+
+  /** Make an edit in one of our docs, whether or not it's the one showing. */
+  function dispatchTo(id: string, tr: Transaction) {
+    if (view && id === currentDocId) { view.dispatch(allowInRead(tr)); return; }
+    const base = hiddenState(id);
+    if (!base) return;
+    const { state, transactions } = base.applyTransaction(allowInRead(tr));
+    setHidden(id, state);
+    const party = tied.get(id)?.party;
+    if (!party || !transactions.some((t) => t.docChanged)) return;
+    party.local(transactions, state.doc);
+    docShare.saveSoon(id);
+  }
+
+  function showPeer(id: string, who: string, cur: Cur | null) {
+    if (view && id === currentDocId) {
+      view.dispatch(peerCursorTr(view.state, who, cur ? { ...cur, name: docShare.partner } : null));
+    }
+  }
+
+  /** Tie every shared doc we hold to its share. From then on the doc on screen,
+   *  the share and your partner's copy are one doc. */
+  function tieShares() {
+    for (const [id, t] of [...tied]) {
+      if (docShare.parties.get(id) === t.party) continue;
+      t.party.detach(t.target);
+      tied.delete(id);
+      if (view && id === currentDocId) view.dispatch(peerCursorTr(view.state, "", null));
+    }
+    for (const [id, party] of docShare.parties) {
+      if (tied.has(id)) continue;
+      const open = !!view && id === currentDocId;
+      const state = open ? view!.state : hiddenState(id);
+      if (!state) continue; // never opened here: the share looks after it alone
+      if (!state.doc.eq(party.doc)) {
+        if (open && state.doc.textContent.trim()) {
+          // Typed here before the share was picked up again: that's an edit.
+          const mine = diffSteps(party.doc, state.doc);
+          party.edit((tr) => { for (const s of mine) tr.step(s); });
+        }
+        // Either way the editor must hold the very doc the share does.
+        const fresh = buildState(party.doc);
+        if (open) stateCache.set(id, fresh);
+        else setHidden(id, fresh);
+        if (open) {
+          view!.updateState(fresh);
+          if (readMode) setReadMode(true);
+          scheduleOutline();
+        }
+      }
+      const target: Target = {
+        state: () => (view && id === currentDocId ? view.state : hiddenState(id)),
+        dispatch: (tr) => dispatchTo(id, tr),
+        cursor: (who, cur) => showPeer(id, who, cur),
+      };
+      tied.set(id, { party, target });
+      party.attach(target);
+    }
+  }
+  $effect(() => {
+    void docShare.version;
+    if (mountEl) untrack(tieShares);
+  });
+
   /** Build a fresh EditorState (with its own history) from doc JSON. */
   function buildState(json: unknown): EditorState {
-    const doc = json
+    const doc = json instanceof PMNodeClass ? json : json
       ? (() => {
           try { return doing("speech_doc", () => schema.nodeFromJSON(json)); } catch { return undefined; }
         })()
@@ -312,6 +881,9 @@
         absorbPlugin,
         readModePlugin(),
         searchPlugin(),
+        peerCursorPlugin(),
+        spellHerePlugin(),
+        numberingPlugin(),
         history(),
         keymap({ "Mod-z": undo, "Mod-y": redo, "Mod-Shift-z": redo }),
         // Backspace on an EMPTY heading/tag actually removes it (base Backspace
@@ -353,21 +925,30 @@
     });
   }
 
-  $effect(() => {
-    if (!mountEl || mounted) return;
-    mounted = true;
-
-    const state = buildState(initialDoc);
-    currentDocId = docId;
-    if (docId) cacheState(docId, state);
-
-    markJob("speech_doc"); // drawing the doc
-    view = new EditorView(mountEl, {
+  /** A ProseMirror view for one doc, in its own holder inside the page. Only
+   *  the one in `view` is on screen; the others are kept hidden, ready. */
+  function makeView(state: EditorState): EditorView {
+    const holder = document.createElement("div");
+    holder.className = "doc-view";
+    mountEl!.appendChild(holder);
+    return new EditorView(holder, {
       state,
+      // Your partner's doc is on its way: no typing into the blank before it.
+      editable: () => {
+        const p = currentDocId ? docShare.parties.get(currentDocId) : undefined;
+        return !(p instanceof Guest && p.blank);
+      },
       // All doc shortcuts route through settings.keymap (configurable in
       // Settings → keybinds → "Speech doc"), read live so rebinds take effect
       // immediately. Runs before the base keymap so it can override ⌘←/⌘↑/etc.
       handleKeyDown: (_v, e) => docKeydown(e),
+      // A copied block with its cards keeps its first heading (see wholeBlocks).
+      handlePaste: (v, _e, slice) => {
+        const blocks = slice.openStart > 0 ? wholeBlocks(slice) : null;
+        if (!blocks || isReading(v.state)) return false;
+        v.dispatch(insertBlocks(v.state, blocks).scrollIntoView().setMeta("paste", true));
+        return true;
+      },
       // NOTE: no "---" → em dash conversion here (removed deliberately). "---"
       // is the Verbatim separator debate docs are written in - 1NC---K,
       // OFF---PTX, Adv---Costs - and our own importer keys off it
@@ -396,13 +977,25 @@
           return false;
         },
       },
-      dispatchTransaction(tr: Transaction) {
-        if (!view) return;
-        const v = view;
-        doing("speech_doc", () => v.updateState(v.state.apply(tr)));
+      dispatchTransaction(this: EditorView, tr: Transaction) {
+        const v = this;
+        // A doc kept hidden: nothing on screen to update.
+        if (v !== view) { v.updateState(v.state.applyTransaction(tr).state); return; }
+        const party = currentDocId ? tied.get(currentDocId)?.party : undefined;
+        doing("speech_doc", () => {
+          const { state, transactions } = v.state.applyTransaction(tr);
+          v.updateState(state);
+          party?.local(transactions, state.doc);
+        });
+        if (party && (tr.selectionSet || tr.docChanged)) {
+          const { anchor, head } = v.state.selection;
+          party.setCursor(anchor, head, !!tr.getMeta(SHARE_META));
+        }
         // Bump so toolbar active-states (which read view.state) re-render as the
         // cursor/selection moves.
-        selTick++;
+        // Only when something the toolbar shows could have changed: a find
+        // highlight moving on scroll, or the partner cursor, does not count.
+        if (tr.selectionSet || tr.docChanged || tr.storedMarksSet) selTick++;
         if (tr.selectionSet || tr.docChanged) syncDocSelSize();
         if (tr.docChanged) {
           // Both were running on EVERY keystroke and walking / serializing the
@@ -410,13 +1003,28 @@
           // debounced, and the parent serializes lazily inside its own save
           // debounce (onchange is just a "something changed" ping).
           scheduleOutline();
-          if (!applyingExternal) onchange?.();
+          onchange?.();
         }
       },
     });
+  }
+
+  $effect(() => {
+    if (!mountEl || mounted) return;
+    mounted = true;
+
+    const state = buildState((docId && docShare.parties.get(docId)?.doc) || initialDoc);
+    currentDocId = docId;
+    if (docId) cacheState(docId, state);
+
+    markJob("speech_doc"); // drawing the doc
+    view = makeView(state);
+    tieShares();
     rebuildOutline();
-    collapseOutlineTo(OUTLINE_OPEN_LEVEL);
+    restoreOutline(docId);
+    if (import.meta.env.DEV) (window as unknown as { __sdView?: EditorView }).__sdView = view;
     view.focus();
+    restorePlace(docId);
   });
 
   // Switching tabs changes docId. Swap the editor to that doc's state - its
@@ -425,30 +1033,62 @@
   $effect(() => {
     const id = docId;
     if (!view || !mounted || id === currentDocId) return;
-    if (currentDocId) cacheState(currentDocId, view.state);
-    const next = (id && stateCache.get(id)) || buildState(initialDoc);
+    savePlace();
+    const old = view;
+    if (currentDocId) {
+      cacheState(currentDocId, old.state);
+      park(currentDocId, old);
+    } else {
+      const holder = old.dom.parentElement;
+      old.destroy();
+      holder?.remove();
+    }
+    const ready = id ? parked.get(id) : undefined;
     currentDocId = id;
-    if (id) cacheState(id, next);
-    const v = view;
-    doing("speech_doc", () => v.updateState(next));
+    if (ready && id) {
+      parked.delete(id);
+      (ready.dom.parentElement as HTMLElement).hidden = false;
+      view = ready;
+    } else {
+      const next = (id && stateCache.get(id)) || buildState((id && docShare.parties.get(id)?.doc) || initialDoc);
+      view = doing("speech_doc", () => makeView(next));
+    }
+    if (id) cacheState(id, view.state);
+    if (import.meta.env.DEV) (window as unknown as { __sdView?: EditorView }).__sdView = view;
+    selTick++;
+    tieShares();
     rebuildOutline();
-    // Switching tabs is opening a document too - and the collapsed set is keyed
-    // by position, so carrying the previous doc's over would be meaningless.
-    collapseOutlineTo(OUTLINE_OPEN_LEVEL);
+    restoreOutline(id); // this doc's own, not the last one's
     syncDocSelSize();
+    // Read mode is this pane's setting, but each doc's state carries its own
+    // copy: without this the button said "on" over a doc showing everything.
+    if (isReading(view.state) !== readMode) setReadMode(readMode);
+    const party = id ? tied.get(id)?.party : undefined;
+    if (id && party) for (const [who, cur] of party.cursors) showPeer(id, who, cur);
     view.focus();
+    restorePlace(id);
   });
 
   /** Drop a non-active doc's cached editor state so the next switch to it
    *  rebuilds from its (updated) blob - used after a background send-to-speech
    *  appends to a docked-but-not-shown doc. */
   export function invalidateCache(id: string): void {
-    if (id !== currentDocId) stateCache.delete(id);
+    if (id !== currentDocId) { stateCache.delete(id); dropParked(id); }
   }
 
   /** Serialise the current document to JSON (for pop-out handoff / persistence). */
+  /** The doc as text to save: only the cards that changed get re-encoded. */
+  export function getDocSave(): RawJSON | null {
+    return doing("speech_doc", () => (view ? docShare.packedText(currentDocId) ?? docJSONText(view.state.doc) : null));
+  }
+
   export function getDocJSON(): unknown {
-    return doing("speech_doc", () => view?.state.doc.toJSON() ?? null);
+    return doing("speech_doc", () => (view ? docShare.packed(currentDocId) ?? view.state.doc.toJSON() : null));
+  }
+
+  /** The doc on screen, to start sharing it. */
+  export function getDoc(): PMNode | null {
+    return view?.state.doc ?? null;
   }
 
   /** Label of a top-level node (tag/analytic heading text, else its own text). */
@@ -472,12 +1112,27 @@
       top.push({ node, key, i: index });
     });
     const sorted = [...top].sort((a, b) => a.key - b.key || a.i - b.i);
-    if (sorted.every((s, idx) => s.i === idx)) return; // already ordered
-    const frag = Fragment.fromArray(sorted.map((s) => s.node));
-    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, frag));
+    // Move only what is out of place. Rewriting the whole doc would wipe out
+    // whatever a partner is typing in it at that moment.
+    const now = [...top];
+    const tr = view.state.tr;
+    let pos = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      const node = sorted[i].node;
+      if (now[i] !== sorted[i]) {
+        const j = now.indexOf(sorted[i]);
+        let from = pos;
+        for (let n = i; n < j; n++) from += now[n].node.nodeSize;
+        tr.delete(from, from + node.nodeSize).insert(pos, node);
+        now.splice(i, 0, ...now.splice(j, 1));
+      }
+      pos += node.nodeSize;
+    }
+    if (tr.docChanged) view.dispatch(allowInRead(tr));
   }
 
   // ── ribbon → doc text actions (used when the doc is the active surface) ──
+  // (read mode's lock turns all of these away)
   export function toggleBold() { mark("bold"); }
   export function toggleItalic() { mark("italic"); }
 
@@ -698,7 +1353,13 @@
     if (!view) return null;
     const sel = view.state.selection;
     if (sel.empty) return null;
-    const slice = sel.content();
+    let slice = sel.content();
+    // One heading, start to end: keep it a heading, not just its words.
+    if (slice.content.childCount === 1 && slice.openStart === 1 && slice.openEnd === 1 &&
+        ["pocket", "hat", "block"].includes(slice.content.firstChild!.type.name) &&
+        sel.$from.parentOffset === 0 && sel.$to.parentOffset === sel.$to.parent.content.size) {
+      slice = new Slice(slice.content, 0, 0);
+    }
     // Default name: the smallest enclosing heading/tag, else the selected text.
     let name = "";
     const at = sel.$from;
@@ -723,10 +1384,26 @@
     if (!view) return;
     try {
       const slice = Slice.fromJSON(schema, contentJson as never);
-      view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+      const blocks = wholeBlocks(slice);
+      const tr = blocks ? insertBlocks(view.state, blocks) : view.state.tr.replaceSelection(slice);
+      view.dispatch(allowInRead(tr.scrollIntoView()));
       view.focus();
     } catch (err) {
       console.error("insertQuickCard failed", err);
+    }
+  }
+
+  /** Put a saved quick card on the clipboard, formatting and all. */
+  async function copyQuickCard(contentJson: unknown): Promise<boolean> {
+    try {
+      const slice = Slice.fromJSON(schema, contentJson as never);
+      const blocks = wholeBlocks(slice);
+      if (blocks) return await copyOpsToClipboard(blocks.map((n) => ({ cm: n.toJSON() })));
+      const { dom, text } = view!.serializeForClipboard(slice);
+      return await copyHtml(dom.innerHTML, text);
+    } catch (err) {
+      console.error("copyQuickCard failed", err);
+      return false;
     }
   }
 
@@ -745,27 +1422,16 @@
           : node.textContent;
       if (label.trim() === target) { foundPos = offset; foundSize = node.nodeSize; }
     });
-    if (foundPos >= 0) view.dispatch(state.tr.delete(foundPos, foundPos + foundSize));
-  }
-
-  /** Replace the document from external JSON (pop-out sync) without echoing back. */
-  export function setDocJSON(json: unknown) {
-    if (!view || !json) return;
-    try {
-      const doc = schema.nodeFromJSON(json);
-      applyingExternal = true;
-      const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content);
-      tr.setMeta("addToHistory", false);
-      view.updateState(view.state.apply(tr));
-      applyingExternal = false;
-      rebuildOutline();
-    } catch (err) {
-      console.error("setDocJSON failed", err);
-      applyingExternal = false;
-    }
+    if (foundPos >= 0) view.dispatch(allowInRead(state.tr.delete(foundPos, foundPos + foundSize)));
   }
 
   onDestroy(() => {
+    savePlace();
+    for (const t of tied.values()) t.party.detach(t.target);
+    tied.clear();
+    stopPlacing();
+    clearTimeout(noticeTimer);
+    for (const id of [...parked.keys()]) dropParked(id);
     view?.destroy();
     view = null;
     mounted = false;
@@ -776,7 +1442,7 @@
   function insertAtEnd(nodes: ReturnType<typeof schema.nodes.card.create>[]) {
     if (!view || nodes.length === 0) return;
     const { state } = view;
-    view.dispatch(state.tr.insert(state.doc.content.size, nodes).scrollIntoView());
+    view.dispatch(allowInRead(state.tr.insert(state.doc.content.size, nodes).scrollIntoView()));
   }
 
   /** Rich insert from Doc Search / drag - full CardMirror card structure. */
@@ -818,7 +1484,7 @@
     const tag = schema.nodes.tag.create(null, header ? [schema.text(header)] : []);
     const bodies = lines.map((line) => schema.nodes.card_body.create(null, [schema.text(line)]));
     const card = schema.nodes.card.create(null, [tag, ...bodies]);
-    view.dispatch(view.state.tr.replaceSelectionWith(card).scrollIntoView());
+    view.dispatch(allowInRead(view.state.tr.replaceSelectionWith(card).scrollIntoView()));
   }
 
   // ── toolbar ────────────────────────────────────────────────────
@@ -826,8 +1492,22 @@
   function mark(name: string, attrs?: Record<string, unknown>) {
     if (!view) return;
     const m = schema.marks[name];
-    if (m) toggleMark(m, attrs)(view.state, view.dispatch);
+    if (m) onWord(() => toggleMark(m, attrs)(view!.state, view!.dispatch));
     view.focus();
+  }
+
+  /** Run a mark command on the word the cursor is inside when nothing is
+   *  selected (Verbatim's F8 / F9 / F10), then put the cursor back. At a word's
+   *  edge it still applies to what you type next. */
+  function onWord(run: () => void) {
+    const word = view && wordAtCursor(view.state);
+    if (!view || !word) { run(); return; }
+    const at = view.state.selection.from;
+    const select = (from: number, to: number) =>
+      view!.dispatch(view!.state.tr.setSelection(TextSelection.create(view!.state.doc, from, to)));
+    select(word.from, word.to);
+    run();
+    select(at, at);
   }
 
   function setBlock(type: string) {
@@ -1136,22 +1816,161 @@
     { name: "lightGray", css: "#c0c0c0" },
   ];
 
+  /** The color F11 and the Highlight button use: the last one you picked. */
+  let hlColor = $state(
+    (typeof localStorage !== "undefined" && localStorage.getItem("doc.hlColor")) || "yellow",
+  );
+  const hlCss = $derived(HL_COLORS.find((c) => c.name === hlColor)?.css ?? "#ffff00");
+  function pickHighlight(color: string) {
+    hlColor = color;
+    try { localStorage.setItem("doc.hlColor", color); } catch { /* not remembered */ }
+    pop = null;
+    setHighlight(color);
+  }
+  /** F11: on, and off again if the whole selection already has this color. */
+  function toggleHighlight() {
+    if (!view) return;
+    const tr = toggleHighlightTr(view.state, hlColor);
+    if (tr) view.dispatch(tr);
+    else flash("Select the words to highlight first");
+    view.focus();
+  }
+
   // ── toolbar: labeled structure + read-marking buttons (CardMirror layout) ──
-  // Order matches CardMirror's grid (row-filled 3-wide / 2-wide). `action` ties
+  // `action` ties
   // each button to a configurable keybind in settings.
   const STYLES: { type: string; label: string; action: ActionId }[] = [
     { type: "pocket", label: "Pocket", action: "docPocket" },
     { type: "hat", label: "Hat", action: "docHat" },
-    { type: "analytic", label: "Analytic", action: "docAnalytic" },
-    { type: "tag", label: "Tag", action: "docTag" },
     { type: "block", label: "Block", action: "docBlock" },
+    { type: "tag", label: "Tag", action: "docTag" },
+    { type: "analytic", label: "Analytic", action: "docAnalytic" },
     { type: "undertag", label: "Undertag", action: "docUndertag" },
   ];
   const READ_MARKS: { mark: string; label: string; action: ActionId }[] = [
     { mark: "cite_mark", label: "Cite", action: "docCite" },
-    { mark: "emphasis_mark", label: "Emphasis", action: "docEmphasis" },
     { mark: "underline_mark", label: "Underline", action: "docUnderline" },
+    { mark: "emphasis_mark", label: "Emphasis", action: "docEmphasis" },
   ];
+
+  // ── toolbar fit ─────────────────────────────────────────────────
+  // Measured rather than guessed from a width. Each step gives up the least
+  // useful thing next; what leaves the bar is in the ⋯ menu.
+  //   1 key names on the buttons   2 the row of highlight colors (the ▾ has them)
+  //   3 words beside Maximize / Pop out   4 Export, and the word "Quick"
+  //   5 B I S   6 Undertag, Clear, Send   7 Maximize, Pop out   8 smaller letters
+  // ONE row is worth the first four (nothing there is lost, it all lives in a
+  // menu or keeps its icon): a second row that is half empty is wasted space.
+  // Past that, two rows, packed from the left.
+  const BAR_STEPS = 8;
+  const ONE_ROW_STEPS = 4;
+  let twoRows = $state(false);
+  let rootEl = $state<HTMLDivElement>();
+  let barEl = $state<HTMLDivElement>();
+  let step = $state(0);
+  let fitTimer: ReturnType<typeof setTimeout> | undefined;
+  function fit() {
+    if (!rootEl || !barEl?.offsetWidth) return;
+    barEl.classList.remove("two");
+    for (let n = 0; n <= ONE_ROW_STEPS; n++) {
+      setStep(rootEl, n, BAR_STEPS);
+      if (rowCount(barEl) <= 1 && barEl.scrollWidth <= barEl.clientWidth) { step = n; twoRows = false; return; }
+    }
+    barEl.classList.add("two");
+    step = fitRows(rootEl, barEl, BAR_STEPS, 2);
+    twoRows = true;
+  }
+  // ⚠ setTimeout, not requestAnimationFrame: rAF never fires in a window that
+  // isn't drawing, and the bar must be right the moment it is shown again.
+  function scheduleFit() {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fit, 0);
+  }
+  $effect(() => {
+    if (!barEl) return;
+    fit();
+    const ro = new ResizeObserver(scheduleFit);
+    ro.observe(barEl);
+    void document.fonts?.ready.then(scheduleFit);
+    return () => { ro.disconnect(); clearTimeout(fitTimer); };
+  });
+  $effect(() => {
+    // Anything that changes a button's width.
+    void settings.compactDoc; void settings.toolbarStyle; void settings.keymap; void expanded; void poppedOut;
+    scheduleFit();
+  });
+
+  /** A menu opens under its button, kept inside the pane. */
+  let popX = $state(0);
+  function togglePop(which: "hl" | "more", e: MouseEvent) {
+    const b = e.currentTarget as HTMLElement;
+    popX = b.getBoundingClientRect().left - (barEl?.getBoundingClientRect().left ?? 0);
+    pop = pop === which ? null : which;
+  }
+  function fromMenu(fn: () => void) { pop = null; fn(); }
+
+  // ── CardMirror card tools (condense, reference, links) ─────────
+  /** Run a CardMirror command on the doc; say so when it had nothing to do. */
+  function runCm(cmd: Command, nothing: string) {
+    if (!view) return;
+    if (isReading(view.state)) { flash("Turn off read mode first"); return; }
+    if (!cmd(view.state, view.dispatch)) flash(nothing);
+    view.focus();
+  }
+  /** Squash the card into one paragraph, with small ¶ marks where the breaks
+   *  were, so Uncondense can put them back. */
+  const condenseCard = () =>
+    runCm(condenseMerge({ withPilcrows: true, headingMode: "respect" }), "Put the cursor in a card (or select text) to condense");
+  const uncondenseCard = () => runCm(uncondense(), "Nothing condensed here");
+  const prevCite = () => runCm(copyPreviousCite(), "No cite above to copy");
+  /** Number the card you're in (or every card you've selected); again to undo. */
+  function numberCards(role: "number" | "sub") {
+    if (!view) return;
+    const tr = setRoleTr(view.state, cardsInScope(view.state), role);
+    if (!tr) { flash("Put the cursor in a card first"); return; }
+    view.dispatch(tr);
+    view.focus();
+  }
+  function restartNumbering() {
+    if (!view) return;
+    const r = toggleRestartTr(view.state);
+    if (!r) { flash("Put the cursor in a card or block first"); return; }
+    view.dispatch(r.tr);
+    flash(r.what);
+    view.focus();
+  }
+  const removeLinks: Command = (state, dispatch) => {
+    const link = schema.marks.link;
+    const { empty, from: a, to: b } = state.selection;
+    const from = empty ? 0 : a, to = empty ? state.doc.content.size : b;
+    if (!state.doc.rangeHasMark(from, to, link)) return false;
+    dispatch?.(state.tr.removeMark(from, to, link));
+    return true;
+  };
+  /** Point size of a run: its own size if set, else its paragraph style's. */
+  function ptOf(node: PMNode | null, parent: PMNode): number {
+    const size = node?.marks.find((m) => m.type.name === "font_size");
+    if (size) return Number(size.attrs.halfPoints) / 2;
+    return ({ pocket: 26, hat: 22, block: 16, tag: 13, analytic: 13, undertag: 11 } as Record<string, number>)[parent.type.name] ?? 11;
+  }
+  /** CardMirror's Create Reference: the selected lines of a card, small and
+   *  gray-shaded under a <<CITE FOR REFERENCE>> line, on the clipboard. */
+  async function copyReference() {
+    if (!view) return;
+    const r = await createReference(view.state, ptOf, {
+      includeHeading: true, delimiter: "<<", includeCite: true, customHeading: "",
+      headingBold: false, headingItalic: false, headingEmphasized: false, headingUnderlined: false,
+      shrink: true, shrinkPt: 3, highlightMode: "shading", useGray50: false,
+    });
+    flash(r === "copied" ? "Reference copied - paste it where you want it"
+      : r === "invalid-selection" ? "Select some lines of one card first" : "Couldn't copy - try again");
+  }
+
+  /** "Pocket (Ctrl+1 / F4)" */
+  function tip(label: string, action: ActionId): string {
+    const keys = settings.keymap[action];
+    return keys?.length ? `${label} (${combosLabel(keys, settings.isMac)})` : label;
+  }
 
   /** The current key label for an action (first binding), for toolbar hints.
    *  Reads settings so the toolbar updates the instant you rebind in Settings. */
@@ -1213,21 +2032,6 @@
       }
     }
     return false;
-  }
-
-  /** Section depth of a TOP-LEVEL node type: pocket < hat < block < card.
-   *  Cards/analytics are self-contained units (level 4). Everything else
-   *  (paragraph, cite, undertag, table…) is body - it belongs to whatever
-   *  heading precedes it and has no section of its own. */
-  function topLevelRank(name: string): number | undefined {
-    switch (name) {
-      case "pocket": return 1;
-      case "hat": return 2;
-      case "block": return 3;
-      case "card":
-      case "analytic_unit": return 4;
-      default: return undefined;
-    }
   }
 
   /**
@@ -1327,8 +2131,8 @@
    *  session) - the caller should then fall back to appending at the end. */
   export function insertCMAtCachedCursor(id: string, nodes: unknown[]): unknown | null {
     if (!view || !nodes.length) return null;
-    if (id === currentDocId) { insertCMAtCursor(nodes); return view.state.doc.toJSON(); }
-    const base = stateCache.get(id);
+    if (id === currentDocId) { insertCMAtCursor(nodes); return getDocJSON(); }
+    const base = hiddenState(id);
     if (!base) return null;
     try {
       nodes.forEach(stripBlankRunMarks);
@@ -1338,9 +2142,8 @@
       const tr = base.tr.insert(pos, frag);
       const after = Math.min(pos + frag.size, tr.doc.content.size);
       tr.setSelection(TextSelection.near(tr.doc.resolve(after)));
-      const next = base.apply(tr);
-      stateCache.set(id, next);
-      return next.doc.toJSON();
+      dispatchTo(id, tr);
+      return docShare.packed(id) ?? hiddenState(id)!.doc.toJSON();
     } catch (err) {
       console.error("insertCMAtCachedCursor failed", err);
       return null;
@@ -1367,13 +2170,19 @@
     const tr = view.state.tr.insert(pos, frag);
     const after = Math.min(pos + frag.size, tr.doc.content.size);
     tr.setSelection(TextSelection.near(tr.doc.resolve(after)));
-    view.dispatch(tr.scrollIntoView());
+    view.dispatch(allowInRead(tr.scrollIntoView()));
     view.focus();
   }
 
   /** Route a doc keydown through the configurable keymap. Returns true (and lets
    *  ProseMirror preventDefault) when the event matched a doc action. */
   function docKeydown(e: KeyboardEvent): boolean {
+    stopPlacing(); // you're moving: stop steering the scroll
+    const rk = settings.keymap;
+    if (matchesAny(e, rk.docReadMode)) { setReadMode(!readMode); return true; }
+    if (matchesAny(e, rk.docPrevHeading)) return jump(-1);
+    if (matchesAny(e, rk.docNextHeading)) return jump(1);
+    if (matchesAny(e, rk.docMarker)) { dropMarker(); return true; }
     // Zoom keybinds act on the surface you're in - in the doc they zoom the
     // PAGE, not the flow. Same rebindable actions the flow uses, and the
     // keyboard fallback for a touchpad pinch the webview never forwards.
@@ -1392,9 +2201,19 @@
       return true;
     }
     // Doc → flow (Alt+Z): the tag you're on goes into the selected flow cell.
+    if (matchesAny(e, settings.keymap.docSaveAs)) { openSaveAs(); return true; }
     if (onToFlow && matchesAny(e, settings.keymap.sendLineToFlow)) {
       onToFlow(captureForFlow());
       return true;
+    }
+    // Read mode: everything above still works. Below here is editing, so it
+    // doesn't. Space or Enter marks where you stopped.
+    if (readMode) {
+      if (matchesAny(e, rk.docFind)) { openSearch(); return true; }
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod && !e.altKey && (e.key === " " || e.key === "Enter")) { dropMarker(); return true; }
+      if (mod && !e.shiftKey && /^[ac]$/i.test(e.key)) return false; // select all, copy
+      return !/^(Arrow|Page|Home|End|Escape|Shift|Control|Alt|Meta)/.test(e.key);
     }
     // Undo/redo - handled explicitly here (this runs before every other keymap)
     // so the doc always undoes its OWN history, never the flow's, regardless of
@@ -1419,13 +2238,46 @@
     if (matchesAny(e, km.docUndertag)) return hit(() => setBlock("undertag"));
     if (matchesAny(e, km.docCite)) return hit(() => mark("cite_mark"));
     if (matchesAny(e, km.docEmphasis)) return hit(() => mark("emphasis_mark"));
-    if (matchesAny(e, km.docUnderline)) return hit(() => toggleUnderline());
-    if (matchesAny(e, km.docClearFormat)) return hit(() => clearMarks());
+    if (matchesAny(e, km.docUnderline)) return hit(() => onWord(toggleUnderline));
+    if (matchesAny(e, km.docClearFormat)) return hit(() => onWord(clearMarks));
     if (matchesAny(e, km.docBold)) return hit(() => mark("bold"));
     if (matchesAny(e, km.docItalic)) return hit(() => mark("italic"));
     if (matchesAny(e, km.docFind)) return hit(() => openSearch());
+    if (matchesAny(e, km.docReplace)) return hit(() => openSearch(true));
+    if (matchesAny(e, km.docCondense)) return hit(condenseCard);
+    if (matchesAny(e, km.docUncondense)) return hit(uncondenseCard);
+    if (matchesAny(e, km.docPrevCite)) return hit(prevCite);
     if (matchesAny(e, km.docQuickCards)) return hit(() => (quickOpen = true));
+    if (matchesAny(e, km.docHighlight)) return hit(toggleHighlight);
+    if (matchesAny(e, km.docShrink)) return hit(() => shrink(false));
+    if (matchesAny(e, km.docRegrow)) return hit(() => shrink(true));
+    if (matchesAny(e, km.docMoveUp)) return hit(() => moveCard(-1));
+    if (matchesAny(e, km.docMoveDown)) return hit(() => moveCard(1));
     return false;
+  }
+
+  function jump(dir: -1 | 1): boolean {
+    const pos = view && headingJump(view.state, dir);
+    if (pos != null) scrollToPos(pos);
+    return true;
+  }
+  function dropMarker() {
+    const tr = view && markerTr(view.state);
+    if (view && tr) view.dispatch(allowInRead(tr));
+    view?.focus();
+  }
+  function shrink(regrow: boolean) {
+    if (!view) return;
+    const tr = shrinkTr(view.state, regrow);
+    if (tr) view.dispatch(tr);
+    else flash("No unread text here to shrink");
+    view.focus();
+  }
+  function moveCard(dir: -1 | 1) {
+    if (!view) return;
+    const tr = moveUnit(view.state, dir);
+    if (tr) view.dispatch(tr.scrollIntoView());
+    view.focus();
   }
 
   // The active heading style at the cursor - for button highlighting. A tag /
@@ -1447,7 +2299,7 @@
     const { from, to, empty } = view.state.selection;
     if (empty) { view.focus(); return; }
     let tr = view.state.tr;
-    for (const n of ["emphasis_mark", "cite_mark", "underline_mark", "bold", "italic", "strikethrough", "highlight"]) {
+    for (const n of ["emphasis_mark", "cite_mark", "underline_mark", "underline_direct", "bold", "italic", "strikethrough", "highlight"]) {
       if (schema.marks[n]) tr = tr.removeMark(from, to, schema.marks[n]);
     }
     view.dispatch(tr);
@@ -1459,112 +2311,241 @@
   let searchQuery = $state("");
   let searchCount = $state(0);
   let searchIndex = $state(0);
+  let searchCapped = $state(false);
   let searchInputEl = $state<HTMLInputElement>();
+  // Options, as in CardMirror / Word.
+  let findCase = $state(false);
+  let findWord = $state(false);
+  /** "Only in the selection": the stretch you had selected, kept up to date
+   *  through edits by the search plugin. */
+  let findIn = $state<Span | null>(null);
+  let replaceOpen = $state(false);
+  let replaceText = $state("");
+  let replaceInputEl = $state<HTMLInputElement>();
 
-  function openSearch() {
+  function findOpts(): FindOpts {
+    return { caseSensitive: findCase, wholeWord: findWord, within: findIn };
+  }
+  function openSearch(replace = false) {
     searchOpen = true;
-    queueMicrotask(() => { searchInputEl?.focus(); searchInputEl?.select(); });
+    if (replace) replaceOpen = true;
+    queueMicrotask(() => {
+      const el = replace && searchQuery ? replaceInputEl : searchInputEl;
+      el?.focus();
+      el?.select();
+    });
     if (searchQuery) { searchFresh = true; runSearch(0); }
+  }
+  function toggleFindOpt(which: "case" | "word" | "sel") {
+    if (which === "case") findCase = !findCase;
+    else if (which === "word") findWord = !findWord;
+    else if (findIn) findIn = null;
+    else {
+      const sel = view?.state.selection;
+      if (!sel || sel.empty) { flash("Select the part of the doc to search first"); return; }
+      findIn = { from: sel.from, to: sel.to };
+    }
+    if (searchQuery.trim()) runSearch(0);
+    searchInputEl?.focus();
+  }
+  /** Lowest index whose match starts at or after pos. */
+  function matchAfter(pos: number): number {
+    const ms = searchKey.getState(view!.state)?.matches ?? [];
+    let lo = 0, hi = ms.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (ms[mid].from < pos) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  /** Replace the match you're on and go to the next one. */
+  function replaceOne() {
+    if (!view) return;
+    if (readMode) { flash("Turn off read mode to replace"); return; }
+    const st = searchKey.getState(view.state);
+    if (searchTimer || !st?.query || st.query !== searchQuery || !st.matches.length) { runSearch(0); return; }
+    const m = st.matches[st.index];
+    if (!m) return;
+    const tr = view.state.tr;
+    if (replaceText) tr.insertText(replaceText, m.from, m.to);
+    else tr.delete(m.from, m.to);
+    const end = tr.mapping.map(m.to);
+    view.dispatch(tr);
+    searchFresh = false;
+    const left = searchKey.getState(view.state)?.matches.length ?? 0;
+    if (!left) { searchCount = 0; searchIndex = 0; flash("That was the last one"); return; }
+    goToMatch({}, matchAfter(end));
+  }
+  function replaceAll() {
+    if (!view || !searchQuery.trim()) return;
+    if (readMode) { flash("Turn off read mode to replace"); return; }
+    const opts = { ...findOpts(), within: searchKey.getState(view.state)?.opts.within ?? findIn };
+    const r = replaceAllTr(view.state, searchQuery, opts, replaceText);
+    if (!r) { flash("Nothing to replace"); return; }
+    view.dispatch(r.tr);
+    flash(`Replaced ${r.count.toLocaleString()}`, true);
+    runSearch(0);
+  }
+  function onReplaceKey(e: KeyboardEvent) {
+    if (e.key === "Enter") { e.preventDefault(); if (e.ctrlKey || e.metaKey) replaceAll(); else replaceOne(); }
+    else if (e.key === "Escape") { e.preventDefault(); closeSearch(); }
   }
   function closeSearch() {
     searchOpen = false;
-    if (view) view.dispatch(view.state.tr.setMeta(searchKey, { query: "", index: 0 }));
+    findIn = null;
+    if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+    if (view) view.dispatch(view.state.tr.setMeta(searchKey, { query: "" } satisfies SearchMeta));
+    searchCount = 0;
     view?.focus();
   }
-  /** The doc's scrolling ancestor (the pane that actually moves). */
-  function docScroller(): HTMLElement | null {
-    let el: HTMLElement | null = view?.dom.parentElement ?? null;
-    while (el) {
-      const s = getComputedStyle(el);
-      if (/(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight) return el;
-      el = el.parentElement;
-    }
-    return null;
+  /** Short queries match a huge number of places, so wait a moment longer for
+   *  the next letter before searching (CardMirror's timings). */
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let searchPending = $state(false);
+  function onSearchInput() {
+    searchFresh = true;
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = null;
+    const n = searchQuery.trim().length;
+    if (!n) { runSearch(0); return; }
+    const wait = n === 1 ? 400 : n === 2 ? 250 : n === 3 ? 150 : 60;
+    searchPending = true;
+    searchTimer = setTimeout(() => { searchTimer = null; runSearch(0); }, wait);
   }
 
+  /** The part of the doc on screen, give or take a couple of cards: the only
+   *  place find draws its highlights. */
+  function screenSpan(): Span {
+    const v = view!;
+    const doc = v.state.doc;
+    const kids = v.dom.children;
+    const box = v.dom.closest(".doc-scroll");
+    if (!box || kids.length !== doc.childCount || !doc.childCount) {
+      const at = v.state.selection.from;
+      return { from: Math.max(0, at - 30000), to: Math.min(doc.content.size, at + 30000) };
+    }
+    const pane = box.getBoundingClientRect();
+    const firstBelow = (y: number) => {
+      let lo = 0, hi = kids.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (kids[mid].getBoundingClientRect().bottom < y) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const a = Math.max(0, firstBelow(pane.top) - 2);
+    const b = Math.min(doc.childCount, firstBelow(pane.bottom) + 3);
+    let pos = 0, from = 0, to = doc.content.size;
+    for (let i = 0; i < doc.childCount; i++) {
+      if (i === a) from = pos;
+      pos += doc.child(i).nodeSize;
+      if (i === b - 1) { to = pos; break; }
+    }
+    return { from, to };
+  }
+  /** As you scroll with find open, the highlights follow the screen. */
+  let winTimer: ReturnType<typeof setTimeout> | null = null;
+  function onDocScroll() {
+    if (!searchOpen || winTimer || !view) return;
+    winTimer = setTimeout(() => {
+      winTimer = null;
+      if (!view || !searchOpen) return;
+      const st = searchKey.getState(view.state);
+      if (!st?.query || !st.matches.length) return;
+      const win = screenSpan();
+      if (win.from === st.win.from && win.to === st.win.to) return;
+      view.dispatch(view.state.tr.setMeta(searchKey, { win } satisfies SearchMeta).setMeta("addToHistory", false));
+    }, 60);
+  }
   /** Scroll the doc so `pos` is comfortably on screen.
    *
    *  ProseMirror's own `tr.scrollIntoView()` can't do this for find: while the
    *  find bar is open the DOM selection lives in the SEARCH INPUT, so PM starts
    *  its scroll-parent walk from that input - which is a sibling of the doc's
-   *  scroller, not inside it - and nothing scrolls at all. Measure the position
-   *  and move the scroller directly instead. */
+   *  scroller, not inside it - and nothing scrolls at all. */
   function scrollPosIntoView(pos: number) {
-    if (!view) return;
-    const box = docScroller();
-    if (!box) return;
+    const box = view?.dom.closest(".doc-scroll");
+    if (!view || !box) return;
+    const index = view.state.doc.resolve(pos).index(0);
+    const card = view.dom.children[index];
+    if (!card) return;
     // Prefer the rendered highlight's own rect - it's the exact thing the user
-    // is looking for, and it stays correct even where coordsAtPos can't measure
-    // (content-visibility subtrees, freshly-inserted decorations).
-    let top: number | null = null;
-    let bottom: number | null = null;
-    const el = view.dom.querySelector(".doc-find.current") as HTMLElement | null;
-    if (el) {
-      const r = el.getBoundingClientRect();
-      top = r.top;
-      bottom = r.bottom;
-    } else {
-      try {
-        const c = view.coordsAtPos(pos);
-        top = c.top;
-        bottom = c.bottom;
-      } catch {
-        return; // not measurable - the decoration still marks the hit
-      }
-    }
-    const rect = box.getBoundingClientRect();
-    const margin = Math.min(120, rect.height / 3);
-    if (top < rect.top + margin) {
-      box.scrollTop -= rect.top + margin - top;
-    } else if (bottom > rect.bottom - margin) {
-      box.scrollTop += bottom - (rect.bottom - margin);
-    }
+    // is looking for.
+    const hit = view.dom.querySelector(".doc-find.current") ?? card;
+    const r = hit.getBoundingClientRect();
+    const pane = box.getBoundingClientRect();
+    const margin = Math.min(120, pane.height / 3);
+    if (r.top >= pane.top + margin && r.bottom <= pane.bottom - margin) return;
+    // The card goes wherever puts the hit a third of the way down.
+    goToPlace({ index, offset: margin - (r.top - card.getBoundingClientRect().top) });
   }
 
-  /** Recompute matches for the current query, land on `index`, scroll to it. */
+  /** Find the current query and land on match `index`. */
   function runSearch(index: number) {
     if (!view) return;
-    view.dispatch(view.state.tr.setMeta(searchKey, { query: searchQuery, index }));
+    if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+    searchPending = false;
+    // "In selection" follows your edits: take the plugin's up-to-date copy.
+    const within = findIn ? (searchKey.getState(view.state)?.opts.within ?? findIn) : null;
+    findIn = within;
+    const opts = { ...findOpts(), within };
+    const { matches, capped } = findMatches(view.state.doc, searchQuery, null, undefined, opts);
+    goToMatch({ query: searchQuery, matches, capped, opts }, index);
+  }
+  /** Land on match `index` (wrapping), in one transaction: no rescan. */
+  function goToMatch(meta: SearchMeta, index: number) {
+    if (!view) return;
     const st = searchKey.getState(view.state);
-    searchCount = st?.matches.length ?? 0;
-    searchIndex = st?.index ?? 0;
-    const m = st?.matches[searchIndex];
-    if (m) {
-      const tr = view.state.tr
-        .setSelection(TextSelection.create(view.state.doc, m.from, m.to));
-      tr.setMeta(searchKey, { query: searchQuery, index: searchIndex });
-      tr.setMeta("addToHistory", false);
-      view.dispatch(tr);
-      // PM updates the DOM synchronously in updateState, so the "current" match
-      // decoration already exists - scroll now rather than from a rAF, which
-      // never fires while the pane/window isn't compositing (a background or
-      // popped-out doc would silently never scroll).
-      scrollPosIntoView(m.from);
-    }
+    const matches = meta.matches ?? st?.matches ?? [];
+    const n = matches.length;
+    const i = n ? ((index % n) + n) % n : 0;
+    const m = matches[i];
+    const tr = view.state.tr;
+    if (m) tr.setSelection(TextSelection.create(view.state.doc, m.from, m.to));
+    tr.setMeta(searchKey, { ...meta, index: i, win: screenSpan() } satisfies SearchMeta);
+    tr.setMeta("addToHistory", false);
+    view.dispatch(tr);
+    const now = searchKey.getState(view.state);
+    searchCount = now?.matches.length ?? 0;
+    searchCapped = !!now?.capped;
+    searchIndex = now?.index ?? 0;
+    // PM updates the DOM synchronously in updateState, so the "current" match
+    // decoration already exists - scroll now rather than from a rAF, which
+    // never fires while the pane/window isn't compositing (a background or
+    // popped-out doc would silently never scroll).
+    if (m) scrollPosIntoView(m.from);
   }
   /** True while the current query hasn't been navigated yet - so the FIRST
    *  Enter lands on match 1 (the thing you just searched for) instead of
    *  skipping to match 2, which typing-ahead had already selected. */
   let searchFresh = true;
   function stepSearch(dir: number) {
-    if (searchCount === 0) { runSearch(0); return; }
+    // Enter before the pause ran out: search now.
+    if (searchTimer || searchCount === 0 || searchKey.getState(view!.state)?.query !== searchQuery) {
+      searchFresh = false;
+      runSearch(0);
+      return;
+    }
     if (searchFresh && dir > 0) {
       searchFresh = false;
-      runSearch(searchIndex); // stay on the first hit, just take me there
+      goToMatch({}, searchIndex); // stay on the first hit, just take me there
       return;
     }
     searchFresh = false;
-    runSearch(searchIndex + dir);
+    goToMatch({}, searchIndex + dir);
   }
   function onSearchKey(e: KeyboardEvent) {
     if (e.key === "Enter") { e.preventDefault(); stepSearch(e.shiftKey ? -1 : 1); }
     else if (e.key === "Escape") { e.preventDefault(); closeSearch(); }
+    else if (e.altKey && e.key.toLowerCase() === "c") { e.preventDefault(); toggleFindOpt("case"); }
+    else if (e.altKey && e.key.toLowerCase() === "w") { e.preventDefault(); toggleFindOpt("word"); }
+    else if (e.altKey && e.key.toLowerCase() === "l") { e.preventDefault(); toggleFindOpt("sel"); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") { e.preventDefault(); replaceOpen = true; queueMicrotask(() => replaceInputEl?.focus()); }
   }
 
   // ── standardize highlighting (CardMirror uniHighlight) ─────────
   // Rewrite every highlighted run to one color (or strip all when target=null),
   // optionally leaving one "exception" color untouched.
-  let stdOpen = $state(false);
+  /** Which toolbar menu is open. */
+  let pop = $state<"hl" | "more" | null>(null);
   let stdExcept = $state<string>(""); // "" = no exception
 
   function standardizeHighlight(target: string | null) {
@@ -1584,12 +2565,24 @@
       return true;
     });
     if (tr.docChanged) view.dispatch(tr.scrollIntoView());
-    stdOpen = false;
+    pop = null;
     view.focus();
   }
 
   let readMode = $state(false);
-  let sendStatus = $state("");
+  /** A line in the status bar, with an optional Undo. */
+  let notice = $state<{ text: string; undo: boolean } | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  function flash(text: string, canUndo = false) {
+    notice = { text, undo: canUndo };
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = null), canUndo ? 8000 : 2500);
+  }
+  function undoNotice() {
+    if (view) undo(view.state, view.dispatch);
+    notice = null;
+    view?.focus();
+  }
   let quickOpen = $state(false);
 
   // Drop analytics (own analysis) before export: whole analytic_units, and
@@ -1609,18 +2602,88 @@
     return schema.node("doc", null, Fragment.fromArray(out));
   }
 
+  // ── Save As (Ctrl+Shift+S), CardMirror's panel ─────────────────
+  let saveOpen = $state(false);
+  let saveName = $state("");
+  let saveNameEl = $state<HTMLInputElement>();
+  let saveMsg = $state("");
+  export function openSaveAs() {
+    saveName = safeDocName();
+    saveMsg = "";
+    saveOpen = true;
+    queueMicrotask(() => { saveNameEl?.focus(); saveNameEl?.select(); });
+  }
+  /** The doc pane clips what is inside it, so the panel goes up to the window,
+   *  taking the doc's colors with it. */
+  function toWindow(node: HTMLElement) {
+    const from = rootEl ? getComputedStyle(rootEl) : null;
+    for (const v of ["--panel", "--bg", "--text", "--text-dim", "--border", "--accent"]) {
+      const val = from?.getPropertyValue(v);
+      if (val) node.style.setProperty(v, val);
+    }
+    node.ownerDocument.body.appendChild(node);
+    return { destroy() { node.remove(); } };
+  }
+  function closeSaveAs() {
+    saveOpen = false;
+    view?.focus();
+  }
+  /** A card you marked in read mode: it has the red "Marked" text in it. */
+  function isMarked(card: PMNode): boolean {
+    let yes = false;
+    card.descendants((n) => {
+      if (yes) return false;
+      if (n.isText && isRed(n.marks)) yes = true;
+      return !yes;
+    });
+    return yes;
+  }
+  /** Only the cards you marked, in order, with nothing else around them. */
+  function markedOnly(doc: PMNode): PMNode | null {
+    const out: PMNode[] = [];
+    doc.forEach((n) => { if (n.type.name === "card" && isMarked(n)) out.push(n); });
+    return out.length ? schema.node("doc", null, Fragment.fromArray(out)) : null;
+  }
+  function saveAs(kind: "all" | "send" | "marked") {
+    if (!view) return;
+    // Numbers first, from the whole doc, so a copy that drops cards keeps the
+    // numbers you read them by.
+    const full = bakeNumbers(view.state.doc);
+    let doc: PMNode | null = full;
+    if (kind === "send") doc = stripAnalytics(full);
+    else if (kind === "marked") {
+      doc = markedOnly(full);
+      if (!doc) { saveMsg = "No marked cards yet. In read mode, Space marks where you stopped."; return; }
+    }
+    let name = saveName.trim().replace(/\.docx$/i, "") || safeDocName();
+    // Left as the doc's own name, the copies say what they are.
+    if (name === safeDocName() && kind !== "all") name = (kind === "send" ? "SEND_" : "MARKED_") + name;
+    saveOpen = false;
+    void saveDocx(doc, `${name.replace(/[\\/:*?"<>|]+/g, "_")}.docx`);
+  }
+  function saveKey(e: KeyboardEvent) {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSaveAs(); }
+    else if (e.key === "Enter" && e.target === saveNameEl) { e.preventDefault(); saveAs("all"); }
+  }
+
   /** Empty the whole document (for a clean re-send). */
   export function clearDoc() {
     if (!view) return;
     const empty = schema.nodes.doc.create(null, [schema.nodes.paragraph.create()]);
     view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, empty.content));
+    flash("Cleared the doc", true);
   }
 
-  function toggleReadMode() {
-    readMode = !readMode;
-    if (view) {
-      view.dispatch(view.state.tr.setMeta(readModeKey, { on: readMode }));
-    }
+  function setReadMode(on: boolean) {
+    // Hiding the unread text moves everything: stay on the card you were on.
+    const place = currentPlace();
+    readMode = on;
+    pop = null;
+    if (!view) return;
+    const v = view;
+    doing("speech_doc", () => v.dispatch(v.state.tr.setMeta(readModeKey, { on, near: place?.index })));
+    v.focus();
+    if (place) goToPlace({ index: place.index, offset: place.offset < -40 ? 0 : place.offset });
   }
 
   /** Save a document to .docx via CardMirror's own toDocx (perfect round-trip)
@@ -1629,7 +2692,7 @@
     if (!view) return;
     try {
       const { toDocx } = await import("$lib/cardmirror");
-      const bytes = await toDocx(doc);
+      const bytes = await toDocx(bakeNumbers(doc));
       if ("__TAURI_INTERNALS__" in window) {
         const { save } = await import("@tauri-apps/plugin-dialog");
         const path = await save({
@@ -1648,12 +2711,11 @@
         a.href = url; a.download = defaultName; a.click();
         URL.revokeObjectURL(url);
       }
-      sendStatus = "Saved ✓";
+      flash("Saved ✓");
     } catch (err) {
-      sendStatus = "Export failed";
+      flash("Export failed");
       console.error(err);
     }
-    setTimeout(() => (sendStatus = ""), 2500);
   }
 
   /** Send = the speech doc for the round: analytics (your own analysis) are
@@ -1730,6 +2792,142 @@
     return y;
   }
 
+  // ── drag cards on the page (a grip in the margin, like Falcon's) ─────
+  // Hover a card or heading and a grip shows at its left. Drag it: a card
+  // moves alone, a pocket / hat / block takes everything under it, and it
+  // lands only where the outline drag would let it. Ctrl as you let go copies;
+  // Esc cancels; one Ctrl+Z undoes.
+  let grip = $state<{ top: number; h: number; index: number } | null>(null);
+  let pageDrag = $state<{ ranges: [number, number][]; rank: number; y0: number; on: boolean; at: number | null; copy: boolean } | null>(null);
+  let pageDropY = $state(0);
+  let gripRaf = 0;
+  let gripEvt: PointerEvent | null = null;
+  let pageRaf = 0;
+  let pageScroll = 0;
+  let pageLastY = 0;
+
+  function onPagePointerMove(e: PointerEvent) {
+    if (pageDrag || readMode || !view) return;
+    gripEvt = e;
+    if (!gripRaf) gripRaf = requestAnimationFrame(placeGrip);
+  }
+  function placeGrip() {
+    gripRaf = 0;
+    const e = gripEvt;
+    if (!e || !view || readMode) { grip = null; return; }
+    const t = e.target as HTMLElement | null;
+    if (!t || t.closest?.(".card-grip")) return;
+    let el: Element | null = t;
+    while (el && el.parentElement !== view.dom) el = el.parentElement;
+    if (!el) return; // in the margin, on the way to the grip: leave it be
+    const doc = view.state.doc;
+    let index: number;
+    try { index = doc.resolve(view.posAtDOM(el, 0)).index(0); } catch { return; }
+    if (index >= doc.childCount || topLevelRank(doc.child(index).type.name) === undefined) { grip = null; return; }
+    const scroller = view.dom.closest(".doc-scroll") as HTMLElement | null;
+    if (!scroller) return;
+    // Level with the heading line (a card's tag), not the whole card.
+    const line = ((el as HTMLElement).firstElementChild as HTMLElement | null) ?? (el as HTMLElement);
+    const h = Math.max(14, Math.min(line.offsetHeight || 20, 30));
+    grip = { top: offsetWithin(el as HTMLElement, scroller), h, index };
+  }
+  function leavePage() {
+    clearCiteHover();
+    if (!pageDrag) grip = null;
+  }
+  function gripDown(e: PointerEvent) {
+    if (!grip || !view || e.button !== 0 || readMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const doc = view.state.doc;
+    const i = grip.index;
+    if (i >= doc.childCount) return;
+    const rank = topLevelRank(doc.child(i).type.name);
+    if (rank === undefined) return;
+    pageDrag = { ranges: [[i, sectionEnd(doc, i)]], rank, y0: e.clientY, on: false, at: null, copy: false };
+    window.addEventListener("pointermove", pageDragMove);
+    window.addEventListener("pointerup", pageDragUp);
+    window.addEventListener("keydown", pageDragKey, true);
+  }
+  function pageDragMove(e: PointerEvent) {
+    const d = pageDrag;
+    if (!d || !view) return;
+    if (!d.on) {
+      if (Math.abs(e.clientY - d.y0) < 4) return;
+      d.on = true;
+      document.body.classList.add("outline-dragging");
+      pageRaf = requestAnimationFrame(pageTick);
+    }
+    pageLastY = e.clientY;
+    d.copy = e.ctrlKey || e.altKey;
+    placePageDrop();
+    const box = view.dom.closest(".doc-scroll")!.getBoundingClientRect();
+    const edge = 40;
+    pageScroll = e.clientY < box.top + edge ? -1 : e.clientY > box.bottom - edge ? 1 : 0;
+  }
+  /** The nearest place the dragged thing may land, by pixels. */
+  function placePageDrop() {
+    const d = pageDrag;
+    if (!d || !view) return;
+    const doc = view.state.doc;
+    const kids = view.dom.children;
+    const scroller = view.dom.closest(".doc-scroll") as HTMLElement | null;
+    if (!scroller || kids.length !== doc.childCount || !kids.length) return;
+    const y = pageLastY;
+    let lo = 0, hi = kids.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().bottom < y) lo = mid + 1; else hi = mid; }
+    let cand = lo;
+    if (cand < kids.length) {
+      const r = kids[cand].getBoundingClientRect();
+      if (y > (r.top + r.bottom) / 2) cand++;
+    }
+    const ok = (k: number) =>
+      k === doc.childCount ||
+      ((topLevelRank(doc.child(k).type.name) ?? 9) <= d.rank && !d.ranges.some(([a, b]) => k > a && k < b));
+    const yOf = (k: number) => k >= kids.length ? kids[kids.length - 1].getBoundingClientRect().bottom : kids[k].getBoundingClientRect().top;
+    let best: number | null = null;
+    let bestD = Infinity;
+    for (let k = cand; k <= doc.childCount && k < cand + 5000; k++) {
+      if (!ok(k)) continue;
+      bestD = Math.abs(yOf(k) - y); best = k; break;
+    }
+    for (let k = cand - 1; k >= 0 && k > cand - 5000; k--) {
+      if (!ok(k)) continue;
+      if (Math.abs(yOf(k) - y) < bestD) best = k;
+      break;
+    }
+    d.at = best;
+    if (best == null) return;
+    if (best >= kids.length) {
+      const last = kids[kids.length - 1] as HTMLElement;
+      pageDropY = offsetWithin(last, scroller) + last.offsetHeight;
+    } else pageDropY = offsetWithin(kids[best] as HTMLElement, scroller);
+  }
+  function pageTick() {
+    if (!pageDrag?.on) return;
+    const scroller = view?.dom.closest(".doc-scroll");
+    if (pageScroll && scroller) { scroller.scrollTop += pageScroll * 14; placePageDrop(); }
+    pageRaf = requestAnimationFrame(pageTick);
+  }
+  function endPageDrag() {
+    window.removeEventListener("pointermove", pageDragMove);
+    window.removeEventListener("pointerup", pageDragUp);
+    window.removeEventListener("keydown", pageDragKey, true);
+    cancelAnimationFrame(pageRaf);
+    document.body.classList.remove("outline-dragging");
+    pageScroll = 0;
+    pageDrag = null;
+    grip = null;
+  }
+  function pageDragKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && pageDrag) { e.preventDefault(); e.stopPropagation(); endPageDrag(); }
+  }
+  function pageDragUp(e: PointerEvent) {
+    const d = pageDrag;
+    if (d?.on && d.at != null) moveRanges(d.ranges, d.at, e.ctrlKey || e.altKey);
+    endPageDrag();
+  }
+
   function onDocPointerOver(e: PointerEvent) {
     const scroller = e.currentTarget as HTMLElement;
     const t = e.target as HTMLElement | null;
@@ -1758,7 +2956,7 @@
     try {
       jsonNodes.forEach(stripBlankRunMarks);
       const nodes = jsonNodes.map((j) => schema.nodeFromJSON(j));
-      view.dispatch(view.state.tr.insert(view.state.doc.content.size, nodes).scrollIntoView());
+      view.dispatch(allowInRead(view.state.tr.insert(view.state.doc.content.size, nodes).scrollIntoView()));
     } catch (err) {
       console.error("appendCMNodes failed", err);
     }
@@ -1766,8 +2964,11 @@
 </script>
 
 <div
+  bind:this={rootEl}
   class="speech-doc pmd-document"
   class:compact={settings.compactDoc}
+  class:trad={settings.toolbarStyle !== "simple"}
+  class:retro={settings.toolbarStyle === "retro"}
   class:pmd-read-mode={readMode}
   class:pmd-emphasis-box={settings.docTypography.emphasisBox}
   class:pmd-emphasis-bold={settings.docTypography.emphasisBold}
@@ -1788,100 +2989,152 @@
     --pmd-color-undertag: {settings.docTypography.colorUndertag};
   "
 >
-  <div class="doc-toolbar">
+  {#if readMode}
+    <!-- Reading: the cards get the room, and nothing here can change them. -->
+    <div class="doc-toolbar reading">
+      <button class="tb-btn read active" onclick={() => setReadMode(false)} title={tip("Leave read mode", "docReadMode")}>✓ Reading</button>
+      <button class="tb-btn" onclick={dropMarker} title="Mark where you stopped (Space, Enter or {keyHint('docMarker')})">Mark</button>
+      <span class="lock" title="Typing can't change your cards while you read">Locked</span>
+      <div class="tb-group end">
+        <button class="tb-btn icon" class:active={searchOpen} onclick={() => openSearch()} title={tip("Find in doc", "docFind")}>⌕</button>
+        <button class="tb-btn icon" class:active={outlineShown} onclick={toggleOutlinePane} title="Outline">☰</button>
+      </div>
+    </div>
+  {:else}
+  <div class="doc-toolbar" class:two={twoRows} bind:this={barEl}>
     <!-- structure styles (Pocket/Hat/Block/Tag/Analytic/Undertag), like CardMirror -->
-    <div class="tb-grid styles">
+    <div class="tb-group seg">
       {#each STYLES as s}
         <button
           class="pill"
+          class:g6={s.type === "undertag"}
           class:active={blockActive(s.type, selTick)}
           onclick={() => setBlock(s.type)}
-          title="{s.label} ({keyHint(s.action)})"
-        >{s.label}<span class="k">{keyHint(s.action)}</span></button>
+          title={tip(s.label, s.action)}
+        ><span class="nm nm-{s.type}">{s.label}</span><span class="k">{keyHint(s.action)}</span></button>
       {/each}
+      <button
+        class="pill"
+        class:active={blockActive("paragraph", selTick) || blockActive("card_body", selTick)}
+        onclick={() => setBlock("paragraph")}
+        title={tip("Body", "docBody")}
+      >Body<span class="k">{keyHint("docBody")}</span></button>
     </div>
-    <button
-      class="pill body"
-      class:active={blockActive("paragraph", selTick) || blockActive("card_body", selTick)}
-      onclick={() => setBlock("paragraph")}
-      title="Body ({keyHint('docBody')})"
-    >Body<span class="k">{keyHint("docBody")}</span></button>
-    <div class="toolbar-sep"></div>
     <!-- read markings -->
-    <div class="tb-grid marks">
+    <div class="tb-group seg">
       {#each READ_MARKS as m}
         <button
           class="pill"
           class:active={m.mark === "underline_mark" ? underlineActive(selTick) : markActive(m.mark, selTick)}
-          onclick={() => (m.mark === "underline_mark" ? toggleUnderline() : mark(m.mark))}
-          title="{m.label} ({keyHint(m.action)})"
-        >{m.label}<span class="k">{keyHint(m.action)}</span></button>
+          onclick={() => (m.mark === "underline_mark" ? onWord(toggleUnderline) : mark(m.mark))}
+          title={tip(m.label, m.action)}
+        ><span class="nm nm-{m.mark}">{m.label}</span><span class="k">{keyHint(m.action)}</span></button>
       {/each}
-      <button class="pill" onclick={clearMarks} title="Clear formatting ({keyHint('docClearFormat')})">Clear<span class="k">{keyHint("docClearFormat")}</span></button>
-    </div>
-    <div class="toolbar-sep"></div>
-    <button class="tb-btn" class:active={markActive("bold", selTick)} onclick={() => mark("bold")} title="Bold ({keyHint('docBold')})"><b>B</b></button>
-    <button class="tb-btn" class:active={markActive("italic", selTick)} onclick={() => mark("italic")} title="Italic ({keyHint('docItalic')})"><i>I</i></button>
-    <button class="tb-btn" class:active={markActive("strikethrough", selTick)} onclick={() => mark("strikethrough")} title="Strikethrough"><s>S</s></button>
-    <div class="toolbar-sep"></div>
-    <span class="hl-label" title="Highlight">Hl</span>
-    {#each HL_COLORS as c}
-      <button class="hl-swatch" style="background:{c.css}" onclick={() => setHighlight(c.name)} title="Highlight {c.name}" aria-label="Highlight {c.name}"></button>
-    {/each}
-    <button class="hl-swatch clear" onclick={() => setHighlight("none")} title="Clear highlight">⌀</button>
-    <div class="std-wrap">
-      <button class="tb-btn" class:active={stdOpen} onclick={() => (stdOpen = !stdOpen)} title="Standardize highlighting">Std ▾</button>
-      {#if stdOpen}
-        <div class="std-backdrop" role="presentation" onclick={() => (stdOpen = false)}></div>
-        <div class="std-pop">
-          <div class="std-row">
-            <span class="std-lbl">Keep (exception):</span>
-            <button class="std-none" class:sel={stdExcept === ""} onclick={() => (stdExcept = "")}>none</button>
-            {#each HL_COLORS as c}
-              <button class="hl-swatch" class:sel={stdExcept === c.name} style="background:{c.css}" onclick={() => (stdExcept = c.name)} title="Keep {c.name}" aria-label="Keep {c.name}"></button>
-            {/each}
-          </div>
-          <div class="std-row">
-            <span class="std-lbl">Make all highlights:</span>
-            {#each HL_COLORS as c}
-              <button class="hl-swatch" style="background:{c.css}" onclick={() => standardizeHighlight(c.name)} title="Standardize all to {c.name}{stdExcept ? ` (except ${stdExcept})` : ''}" aria-label="Standardize to {c.name}"></button>
-            {/each}
-            <button class="std-strip" onclick={() => standardizeHighlight(null)} title="Remove all highlighting{stdExcept ? ` (except ${stdExcept})` : ''}">Remove all</button>
-          </div>
-        </div>
-      {/if}
-    </div>
-    <div class="toolbar-sep"></div>
-    <button class="tb-btn" class:active={quickOpen} onclick={() => (quickOpen = true)} title="Quick cards ({keyHint('docQuickCards')})">★ Quick</button>
-    <button class="tb-btn icon" class:active={searchOpen} onclick={openSearch} title="Find in doc ({keyHint('docFind')})">⌕</button>
-    <button class="tb-btn read" class:active={readMode} onclick={toggleReadMode} title="Read mode (read-aloud text only)">Read</button>
-    <button class="tb-btn" onclick={clearDoc} title="Clear doc">Clear doc</button>
-    <button class="tb-btn" onclick={exportDoc} title="Export .docx (keeps analytics)">Export</button>
-    <button class="tb-btn send" onclick={sendDoc} title="Send .docx (no analytics)">Send</button>
-    {#if sendStatus}<span class="send-status">{sendStatus}</span>{/if}
-    <div class="toolbar-sep"></div>
-    {#if settings.readers.length}
-      <div class="read-time" title="Words read aloud and read time per reader (speeds in Settings)">
-        <span class="rt-words">{spokenWords.toLocaleString()}</span>
-        {#each settings.readers as r (r.name)}
-          <span class="rt-reader"><span class="rt-name">{r.name}</span> {readTime(spokenWords, r.wpm)}</span>
+      <span class="hl-split">
+        <button class="pill hl" class:active={markActive("highlight", selTick)} onclick={toggleHighlight} title={tip("Highlight", "docHighlight")} aria-label="Highlight">
+          <span class="hl-ink" style="background:{hlCss}"></span><span class="k">{keyHint("docHighlight")}</span>
+        </button>
+        <button class="pill hl-more" class:active={pop === "hl"} onclick={(e) => togglePop("hl", e)} title="Highlight colors" aria-label="Highlight colors">▾</button>
+      </span>
+      <span class="hl-row g2">
+        {#each HL_COLORS as c}
+          <button class="hl-swatch" style="background:{c.css}" onclick={() => pickHighlight(c.name)} title="Highlight {c.name}" aria-label="Highlight {c.name}"></button>
         {/each}
+        <button class="hl-swatch clear" onclick={() => setHighlight("none")} title="Clear highlight">⌀</button>
+      </span>
+      <button class="pill g6" onclick={() => onWord(clearMarks)} title={tip("Clear formatting", "docClearFormat")}>Clear<span class="k">{keyHint("docClearFormat")}</span></button>
+    </div>
+    <div class="tb-group g5">
+      <button class="tb-btn" class:active={markActive("bold", selTick)} onclick={() => mark("bold")} title={tip("Bold", "docBold")}><b>B</b></button>
+      <button class="tb-btn" class:active={markActive("italic", selTick)} onclick={() => mark("italic")} title={tip("Italic", "docItalic")}><i>I</i></button>
+      <button class="tb-btn" class:active={markActive("strikethrough", selTick)} onclick={() => mark("strikethrough")} title="Strikethrough"><s>S</s></button>
+    </div>
+    <div class="tb-group end">
+      <button class="tb-btn" class:active={quickOpen} onclick={() => (quickOpen = true)} title={tip("Quick cards", "docQuickCards")}><span class="star">★</span><span class="g4"> Quick</span></button>
+      <button class="tb-btn g4" onclick={exportDoc} title="Save as .docx (keeps analytics)">Export</button>
+      <button class="tb-btn g6" onclick={sendDoc} title="Save a .docx to send (no analytics)">Send</button>
+      {#if onexpand}
+        <button class="tb-btn g7" onclick={onexpand} title={expanded ? "Shrink to side panel" : "Maximize"}>{expanded ? "⇥" : "⤢"}<span class="g3"> {expanded ? "Shrink" : "Maximize"}</span></button>
+      {/if}
+      {#if onpopout}
+        <button class="tb-btn g7" onclick={onpopout} title={poppedOut ? "Dock" : "Pop out to a window"}>{poppedOut ? "⤓" : "⇱"}<span class="g3"> {poppedOut ? "Dock" : "Pop out"}</span></button>
+      {/if}
+      <button class="tb-btn read" onclick={() => setReadMode(true)} title={tip("Read mode: only what you say out loud, and locked", "docReadMode")}>Read</button>
+      <button class="tb-btn icon" class:active={searchOpen} onclick={() => openSearch()} title={tip("Find in doc", "docFind")}>⌕</button>
+      <button class="tb-btn icon" class:active={outlineShown} onclick={toggleOutlinePane} title="Outline">☰</button>
+      <button class="tb-btn icon" class:active={pop === "more"} onclick={(e) => togglePop("more", e)} title="More" aria-label="More">⋯</button>
+    </div>
+
+    {#if pop}
+      <div class="pop-backdrop" role="presentation" onclick={() => (pop = null)}></div>
+    {/if}
+    {#if pop === "hl"}
+      <div class="pop" style="--x: {popX}px; --w: 226px">
+        <div class="pop-row">
+          {#each HL_COLORS as c}
+            <button class="hl-swatch big" class:sel={hlColor === c.name} style="background:{c.css}" onclick={() => pickHighlight(c.name)} title="Highlight {c.name}" aria-label="Highlight {c.name}"></button>
+          {/each}
+          <button class="hl-swatch big clear" onclick={() => { pop = null; setHighlight("none"); }} title="Clear highlight">⌀</button>
+        </div>
+        <div class="pop-title">Change every highlight in the doc to</div>
+        <div class="pop-row">
+          {#each HL_COLORS as c}
+            <button class="hl-swatch" style="background:{c.css}" onclick={() => standardizeHighlight(c.name)} title="Make all highlights {c.name}{stdExcept ? ` (except ${stdExcept})` : ''}" aria-label="Make all highlights {c.name}"></button>
+          {/each}
+          <button class="std-strip" onclick={() => standardizeHighlight(null)} title="Remove all highlighting{stdExcept ? ` (except ${stdExcept})` : ''}">None</button>
+        </div>
+        <div class="pop-title">but leave this color alone</div>
+        <div class="pop-row">
+          {#each HL_COLORS as c}
+            <button class="hl-swatch" class:sel={stdExcept === c.name} style="background:{c.css}" onclick={() => (stdExcept = stdExcept === c.name ? "" : c.name)} title="Keep {c.name}" aria-label="Keep {c.name}"></button>
+          {/each}
+          <button class="std-strip" class:sel={stdExcept === ""} onclick={() => (stdExcept = "")}>Off</button>
+        </div>
       </div>
-      <div class="toolbar-sep"></div>
+    {:else if pop === "more"}
+      {#snippet item(label: string, run: () => void, action: ActionId | null = null)}
+        <button class="menu-item" onclick={() => fromMenu(run)}><span>{label}</span>{#if action}<span class="k">{keyHint(action)}</span>{/if}</button>
+      {/snippet}
+      <div class="pop menu" style="--x: {popX}px; --w: 226px">
+        {#if step >= 6}
+          {@render item("Undertag", () => setBlock("undertag"), "docUndertag")}
+          {@render item("Clear formatting", () => onWord(clearMarks), "docClearFormat")}
+        {/if}
+        {#if step >= 5}
+          {@render item("Bold", () => mark("bold"), "docBold")}
+          {@render item("Italic", () => mark("italic"), "docItalic")}
+          {@render item("Strikethrough", () => mark("strikethrough"))}
+        {/if}
+        {#if step >= 5}<div class="menu-sep"></div>{/if}
+        {@render item("Shrink unread text", () => shrink(false), "docShrink")}
+        {@render item("Unread text back to full size", () => shrink(true), "docRegrow")}
+        {@render item("Move card up", () => moveCard(-1), "docMoveUp")}
+        {@render item("Move card down", () => moveCard(1), "docMoveDown")}
+        {@render item("Condense card", condenseCard, "docCondense")}
+        {@render item("Uncondense card", uncondenseCard, "docUncondense")}
+        {@render item("Copy as reference", copyReference)}
+        {@render item("Remove links", () => runCm(removeLinks, "No links here"))}
+        {@render item("Copy previous cite", prevCite, "docPrevCite")}
+        <div class="menu-sep"></div>
+        {@render item("Number card (1.)", () => numberCards("number"))}
+        {@render item("Sub-number card (a)", () => numberCards("sub"))}
+        {@render item("Restart numbering here", restartNumbering)}
+        <div class="menu-sep"></div>
+        {@render item("Save as…", openSaveAs, "docSaveAs")}
+        {#if step >= 4}
+          {@render item("★ Quick cards", () => (quickOpen = true), "docQuickCards")}
+          {@render item("Export as .docx", exportDoc)}
+        {/if}
+        {#if step >= 6}{@render item("Send .docx (no analytics)", sendDoc)}{/if}
+        {#if step >= 7}
+          {#if onexpand}{@render item(expanded ? "Shrink to side panel" : "Maximize", onexpand)}{/if}
+          {#if onpopout}{@render item(poppedOut ? "Dock" : "Pop out to a window", onpopout)}{/if}
+        {/if}
+        {@render item("Clear doc", clearDoc)}
+      </div>
     {/if}
-    {#if onexpand}
-      <button class="tb-btn labeled" onclick={onexpand} title={expanded ? "Shrink to side panel" : "Maximize"}>
-        <span class="tb-ic">{expanded ? "⇥" : "⤢"}</span>{expanded ? "Shrink" : "Maximize"}
-      </button>
-    {/if}
-    {#if onpopout}
-      <button class="tb-btn labeled" onclick={onpopout} title={poppedOut ? "Dock" : "Pop out to a window"}>
-        <span class="tb-ic">{poppedOut ? "⤓" : "⇱"}</span>{poppedOut ? "Dock" : "Pop out"}
-      </button>
-    {/if}
-    <button class="tb-btn icon" class:active={showOutline} onclick={() => (showOutline = !showOutline)} title="Toggle outline">☰</button>
-    <span class="doc-label">Speech doc</span>
   </div>
+  {/if}
 
   {#if searchOpen}
     <div class="doc-find-bar">
@@ -1892,71 +3145,211 @@
         class="find-input"
         placeholder="Find in doc…"
         spellcheck="false"
-        oninput={() => { searchFresh = true; runSearch(0); }}
+        oninput={onSearchInput}
         onkeydown={onSearchKey}
       />
-      <span class="find-count">{searchCount ? `${searchIndex + 1}/${searchCount}` : (searchQuery ? "0/0" : "")}</span>
-      <button class="find-btn" onclick={() => stepSearch(-1)} title="Previous ({settings.isMac ? '⇧↵' : 'Shift+Enter'})" disabled={!searchCount}>↑</button>
-      <button class="find-btn" onclick={() => stepSearch(1)} title="Next ({settings.isMac ? '↵' : 'Enter'})" disabled={!searchCount}>↓</button>
-      <button class="find-btn close" onclick={closeSearch} title="Close (Esc)">×</button>
+      <span class="find-count">{searchCount ? `${(searchIndex + 1).toLocaleString()}/${searchCount.toLocaleString()}${searchCapped ? "+" : ""}` : (searchQuery && !searchPending ? "0/0" : "")}</span>
+      <span class="find-opts" role="group" aria-label="Find options">
+        <button class="find-btn opt" class:on={findCase} onclick={() => toggleFindOpt("case")} title="Match case (Alt+C)" aria-pressed={findCase}>Aa</button>
+        <button class="find-btn opt" class:on={findWord} onclick={() => toggleFindOpt("word")} title="Whole words only (Alt+W)" aria-pressed={findWord}><u>ab</u></button>
+        <button class="find-btn opt" class:on={!!findIn} onclick={() => toggleFindOpt("sel")} title={findIn ? "Searching only the selection - click to search everything (Alt+L)" : "Only in the selected text (Alt+L)"} aria-pressed={!!findIn}>
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 4h12M2 8h8M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </span>
+      <span class="find-nav">
+        <button class="find-btn" onclick={() => stepSearch(-1)} title="Previous ({settings.isMac ? '⇧↵' : 'Shift+Enter'})" disabled={!searchCount}>↑</button>
+        <button class="find-btn" onclick={() => stepSearch(1)} title="Next ({settings.isMac ? '↵' : 'Enter'})" disabled={!searchCount}>↓</button>
+        <button class="find-btn" class:on={replaceOpen} onclick={() => { replaceOpen = !replaceOpen; if (replaceOpen) queueMicrotask(() => replaceInputEl?.focus()); }} title={tip("Replace", "docReplace")} aria-pressed={replaceOpen}>⇄</button>
+        <button class="find-btn close" onclick={closeSearch} title="Close (Esc)">×</button>
+      </span>
+      {#if replaceOpen}
+        <span class="find-replace">
+          <input
+            bind:this={replaceInputEl}
+            bind:value={replaceText}
+            class="find-input"
+            placeholder="Replace with…"
+            spellcheck="false"
+            onkeydown={onReplaceKey}
+          />
+          <button class="find-wide" onclick={replaceOne} disabled={!searchQuery.trim()} title="Replace this one and go to the next (Enter)">Replace</button>
+          <button class="find-wide" onclick={replaceAll} disabled={!searchQuery.trim()} title="Replace every match - one undo (Ctrl+Enter)">All</button>
+        </span>
+      {/if}
     </div>
   {/if}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="doc-body" onpointermove={onOutlineResizeMove} onpointerup={stopOutlineResize}>
-    {#if showOutline}
-      <aside class="outline" bind:this={outlineEl} style="width: {outlineWidth}px">
+  <div class="doc-body" bind:clientWidth={bodyWidth} onpointermove={onOutlineResizeMove} onpointerup={stopOutlineResize}>
+    {#if outlineShown}
+      {#if !outlineFits}
+        <div class="outline-backdrop" role="presentation" onclick={() => (outlineOver = false)}></div>
+      {/if}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <aside class="outline" class:over={!outlineFits} class:dragging={drag?.on} bind:this={outlineEl} onkeydown={outlineKey} style="width: {outlineFits ? outlineWidth : Math.max(outlineWidth, 200)}px">
         <div class="outline-head">
-          <span class="outline-title">Outline</span>
-          <span class="outline-levels">
-            <button title="Collapse to Pocket" onclick={() => collapseOutlineTo(1)}>P</button>
-            <button title="Collapse to Hat" onclick={() => collapseOutlineTo(2)}>H</button>
-            <button title="Collapse to Block" onclick={() => collapseOutlineTo(3)}>B</button>
-            <button title="Expand all" onclick={() => (collapsedOutline = new Set())}>⊞</button>
+          <span class="outline-levels" role="group" aria-label="Show headings down to">
+            <button class:on={outlineLevel === 1} title="Collapse to Pocket" onclick={() => collapseOutlineTo(1)}>P</button>
+            <button class:on={outlineLevel === 2} title="Collapse to Hat" onclick={() => collapseOutlineTo(2)}>H</button>
+            <button class:on={outlineLevel === 3} title="Collapse to Block" onclick={() => collapseOutlineTo(3)}>B</button>
+            <button class:on={outlineLevel === OUTLINE_ALL} title="Expand all" onclick={() => collapseOutlineTo(OUTLINE_ALL)}>A</button>
           </span>
+          <button class="outline-find-btn" class:on={outlineFind != null} onclick={openOutlineFind} title="Search headings" aria-label="Search headings">
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10.3 10.3 14 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </button>
+          {#if outlineFind != null}
+            <input
+              class="outline-find"
+              bind:this={outlineFindEl}
+              bind:value={outlineFind}
+              placeholder="Search headings"
+              spellcheck="false"
+              onkeydown={outlineFindKey}
+            />
+          {/if}
         </div>
         {#if outline.length === 0}
           <div class="outline-empty">No headings yet.</div>
+        {:else if outlineMatches && !outlineMatches.length}
+          <div class="outline-empty">No heading has that.</div>
         {:else}
-          {#each visibleOutline as item (item.key)}
-            <div class="outline-row lvl{item.level}">
+          {#each outlineMatches?.slice(0, OUTLINE_FIND_SHOW) ?? visibleOutline as item (item.key)}
+            <div class="outline-row lvl{item.level}" class:cur={item.key === currentKey} class:picked={picked.has(item.key)} oncontextmenu={(e) => outlineMenu(e, item)} role="treeitem" aria-selected={picked.has(item.key)} tabindex="-1">
               {#if item.hasKids}
-                <button class="outline-arrow" onclick={() => toggleOutline(item.key)}>{collapsedOutline.has(item.key) ? "▸" : "▾"}</button>
+                <button class="outline-arrow" class:open={!collapsedOutline.has(item.key)} onclick={() => toggleOutline(item.key)} aria-label={collapsedOutline.has(item.key) ? "Expand" : "Collapse"}>▸</button>
               {:else}
                 <span class="outline-arrow ghost"></span>
               {/if}
-              <button class="outline-item" onclick={() => scrollToPos(item.pos)} title={item.text}>{item.text}</button>
+              <button
+                class="outline-item"
+                onpointerdown={(e) => outlineDown(e, item)}
+                onclick={(e) => outlineClick(e, item)}
+                title={item.text}
+              >{#if item.num}<span class="outline-num">{item.num}</span>{/if}{item.text}</button>
+              {#if hitCounts.get(item.key)}<span class="outline-hits" title="Find matches here">{hitCounts.get(item.key)! > 999 ? "999+" : hitCounts.get(item.key)}</span>{/if}
             </div>
           {/each}
+          {#if drag?.on && drag.at}
+            <div class="outline-drop" class:copy={drag.copy} style="top: {dropY}px"></div>
+          {/if}
+          {#if outlineMatches && outlineMatches.length > OUTLINE_FIND_SHOW}
+            <div class="outline-empty">{(outlineMatches.length - OUTLINE_FIND_SHOW).toLocaleString()} more - keep typing</div>
+          {/if}
         {/if}
       </aside>
-      <div
+      {#if ctx}
+        <div class="pop-backdrop" role="presentation" onclick={closeCtx} oncontextmenu={(e) => { e.preventDefault(); closeCtx(); }}></div>
+        <div class="ctx-menu" style="left: {ctx.x}px; top: {ctx.y}px" role="menu">
+          <div class="ctx-title">{ctx.items.length > 1 ? `${ctx.items.length} picked` : ctx.items[0].text}</div>
+          <button class="menu-item" onclick={() => ctxDo("copy")}><span>Copy {ctxWhat}</span><span class="k">Ctrl+C</span></button>
+          <button class="menu-item" onclick={() => ctxDo("cut")}><span>Cut {ctxWhat}</span><span class="k">Ctrl+X</span></button>
+          <button class="menu-item" onclick={() => ctxDo("dup")}><span>Duplicate</span></button>
+          <button class="menu-item" onclick={() => ctxDo("delete")}><span>Delete {ctxWhat}</span><span class="k">Del</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" onclick={() => ctxDo("select")}><span>Select in doc</span></button>
+          {#if ctxCards.length}
+            <button class="menu-item" onclick={() => ctxDo("num")}><span>Number {ctxCards.length > 1 ? "cards" : "card"} (1.)</span></button>
+            <button class="menu-item" onclick={() => ctxDo("sub")}><span>Sub-number {ctxCards.length > 1 ? "cards" : "card"} (a)</span></button>
+          {/if}
+          {#if ctx.items.some((it) => it.level < 4)}
+            <div class="menu-sep"></div>
+            <button class="menu-item" onclick={() => ctxDo("open")}><span>Expand all under it</span></button>
+            <button class="menu-item" onclick={() => ctxDo("close")}><span>Collapse all under it</span></button>
+            <button class="menu-item" onclick={() => ctxDo("level")}><span>Show only {["", "pockets", "pockets and hats", "down to blocks"][ctx.items[0].level] ?? "everything"}</span></button>
+          {/if}
+        </div>
+      {/if}
+      {#if outlineFits}<div
         class="outline-divider"
         class:dragging={resizingOutline}
         onpointerdown={startOutlineResize}
         role="separator"
         aria-orientation="vertical"
         title="Drag to resize"
-      ></div>
+      ></div>{/if}
     {/if}
     <div
       class="doc-scroll"
       style="zoom: {settings.docZoom}"
       use:pinchZoom={docZoomOpts}
       onpointerover={onDocPointerOver}
-      onpointerleave={clearCiteHover}
+      onpointermove={onPagePointerMove}
+      onpointerleave={leavePage}
+      onscroll={onDocScroll}
+      onpointerdown={stopPlacing}
+      onwheel={stopPlacing}
     >
       <div class="doc-page" bind:this={mountEl}></div>
+      {#if grip && !readMode && !pageDrag?.on}
+        <div
+          class="card-grip"
+          style="top: {grip.top}px; height: {grip.h}px"
+          onpointerdown={gripDown}
+          title="Drag to move it (hold Ctrl as you let go to copy)"
+          role="button"
+          tabindex="-1"
+          aria-label="Drag to move"
+        ></div>
+      {/if}
+      {#if pageDrag?.on && pageDrag.at != null}
+        <div class="page-drop" class:copy={pageDrag.copy} style="top: {pageDropY}px"></div>
+      {/if}
       {#if citeHover}
         <span class="cite-hover" style="top: {citeHover.top}px">{citeHover.text}</span>
       {/if}
     </div>
   </div>
 
+  <div class="doc-status">
+    {#if notice}
+      <span class="notice">{notice.text}{#if notice.undo}<button onclick={undoNotice}>Undo</button>{/if}</span>
+    {/if}
+    <span class="st" title="Words read aloud: tags, analytics and highlighting"><b>{spokenWords.toLocaleString()}</b> words</span>
+    {#each settings.readers as r (r.name)}
+      <span class="st" title="Time to read the whole doc at {r.wpm} words a minute"><span class="rt-name">{r.name}</span> {readTime(spokenWords, r.wpm)}</span>
+    {/each}
+    {#if here}
+      <span class="here" title="{here.words.toLocaleString()} words read aloud here">{here.label} {settings.readers.length ? settings.readers.map((r) => readTime(here.words, r.wpm)).join(" / ") : here.words + " words"}</span>
+    {/if}
+    <button class="doc-zoom" onclick={() => settings.docZoomReset()} title="Doc zoom (click to reset)">{Math.round(settings.docZoom * 100)}%</button>
+  </div>
+
+  {#if saveOpen}
+    <div use:toWindow>
+    <div class="save-backdrop" role="presentation" onclick={closeSaveAs}></div>
+    <div class="save-panel" role="dialog" aria-modal="true" aria-label="Save as" tabindex="-1" onkeydown={saveKey}>
+      <div class="save-head">
+        <span>Save as Word (.docx)</span>
+        <button class="save-x" onclick={closeSaveAs} title="Close (Esc)" aria-label="Close">×</button>
+      </div>
+      <label class="save-label" for="save-name">Name</label>
+      <div class="save-name">
+        <input id="save-name" bind:this={saveNameEl} bind:value={saveName} spellcheck="false" />
+        <span>.docx</span>
+      </div>
+      <div class="save-label">Save</div>
+      <div class="save-opts">
+        <button class="save-opt" onclick={() => saveAs("all")}>
+          <b>As-Is</b><span>Everything in the doc. (Enter)</span>
+        </button>
+        <button class="save-opt" onclick={() => saveAs("send")}>
+          <b>Send Doc</b><span>Without your analytics.</span>
+        </button>
+        <button class="save-opt" onclick={() => saveAs("marked")}>
+          <b>Marked Doc</b><span>Only the cards you marked.</span>
+        </button>
+      </div>
+      {#if saveMsg}<div class="save-msg">{saveMsg}</div>{/if}
+      <div class="save-foot"><button class="save-cancel" onclick={closeSaveAs}>Cancel</button></div>
+    </div>
+    </div>
+  {/if}
+
   {#if quickOpen}
     <QuickCards
       oncapture={captureQuickCard}
       oninsert={insertQuickCard}
+      oncopy={copyQuickCard}
       onclose={() => { quickOpen = false; view?.focus(); }}
     />
   {/if}
@@ -1972,71 +3365,145 @@
     border-left: 1px solid var(--border);
     overflow: hidden;
   }
+  /* Two rows at most (see BAR_STEPS). Groups wrap inside themselves before
+     anything could ever be cut off, so the bar never clips and never scrolls. */
   .doc-toolbar {
+    position: relative;
+    z-index: 20;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px 5px;
-    padding: 5px 10px;
+    gap: 4px 10px;
+    padding: 5px 8px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     flex-shrink: 0;
   }
-  .toolbar-sep { width: 1px; height: 26px; background: var(--border); margin: 0 3px; }
-  /* ── Compact density ──────────────────────────────────────────────────
-     Tightens the toolbar (so it wraps into fewer rows) and narrows the
-     outline + page gutters, handing the reclaimed space to the document -
-     the whole point when the doc lives in the split-screen side panel.
-     Toggle in Settings → Appearance ("Compact doc chrome"). */
-  .speech-doc.compact .doc-toolbar { padding: 3px 8px; gap: 3px 4px; }
-  .speech-doc.compact .toolbar-sep { height: 20px; margin: 0 2px; }
-  .speech-doc.compact .pill { padding: 2px 6px; font-size: 11px; gap: 4px; line-height: 1.3; }
-  .speech-doc.compact .pill .k { font-size: 9px; }
-  .speech-doc.compact .tb-grid { gap: 2px; }
-  .speech-doc.compact .tb-btn { padding: 2px 6px; font-size: 12px; min-width: 24px; }
-  .speech-doc.compact .tb-btn.icon { min-width: 22px; font-size: 13px; }
-  .speech-doc.compact .tb-btn.labeled,
-  .speech-doc.compact .tb-btn.read,
-  .speech-doc.compact .tb-btn.send { font-size: 11px; padding: 2px 7px; }
-  .speech-doc.compact .hl-swatch { width: 15px; height: 15px; }
-  .speech-doc.compact .read-time { font-size: 10px; gap: 6px; }
-  .speech-doc.compact .outline-head { padding: 2px 5px 4px 8px; letter-spacing: 0; }
-  .speech-doc.compact .outline-levels button { width: 15px; height: 15px; font-size: 8px; }
-  .speech-doc.compact .outline-item { font-size: 11px; padding: 2px 6px 2px 1px; }
-  .speech-doc.compact .outline-row.lvl2 { padding-left: 9px; }
-  .speech-doc.compact .outline-row.lvl3 { padding-left: 16px; }
-  .speech-doc.compact .outline-row.lvl4 { padding-left: 23px; }
-  .speech-doc.compact .doc-page { padding: 8px 12px; }
-  /* Labeled structure / mark buttons laid out in a compact CardMirror-style grid. */
-  .tb-grid { display: grid; gap: 3px; }
-  .tb-grid.styles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tb-grid.marks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .doc-toolbar.reading { gap: 4px 6px; padding: 3px 8px; }
+  .tb-group { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; }
+  .tb-group.end { margin-left: auto; justify-content: flex-end; }
+  /* On two rows the tools follow straight on, not pushed to the far side. */
+  .doc-toolbar.two .tb-group.end { margin-left: 0; justify-content: flex-start; }
+  /* One joined strip per set of styles, instead of a box around every button. */
+  .tb-group.seg {
+    gap: 1px;
+    padding: 2px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .tb-group.seg .pill { height: 23px; background: transparent; border-color: transparent; }
+  .tb-group.seg .pill:hover { background: color-mix(in srgb, var(--accent) 11%, var(--bg)); border-color: transparent; }
+  .tb-group.seg .pill.active {
+    background: color-mix(in srgb, var(--accent) 22%, var(--bg));
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .tb-group.seg .hl-split + .hl-row, .tb-group.seg .pill.g6 { margin-left: 2px; }
+  .lock { font-size: 11px; color: var(--text-dim); }
   .pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     white-space: nowrap;
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
     border-radius: 5px;
-    padding: 3px 9px;
+    padding: 0 8px;
+    height: 25px;
+    box-sizing: border-box;
     font-size: 12px;
     font-family: inherit;
+    line-height: 1;
     cursor: pointer;
-    line-height: 1.4;
   }
   .pill:hover { border-color: var(--accent); }
   .pill.active { background: color-mix(in srgb, var(--accent) 20%, var(--bg)); border-color: var(--accent); }
   .pill .k { font-size: 10px; color: var(--text-dim); }
   .pill.active .k { color: color-mix(in srgb, var(--accent) 60%, var(--text)); }
-  .pill.body { align-self: stretch; }
+  .hl-split { display: inline-flex; }
+  .pill.hl { border-radius: 5px 0 0 5px; padding: 0 6px; }
+  .pill.hl-more { border-radius: 0 5px 5px 0; border-left: none; padding: 0 4px; font-size: 9px; }
+  .hl-ink { width: 15px; height: 13px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+  .hl-row { display: inline-flex; align-items: center; gap: 3px; }
+  /* Compact (Settings → Appearance → "Compact doc toolbar") */
+  .speech-doc.compact .doc-toolbar { padding: 3px 6px; gap: 3px 8px; }
+  .speech-doc.compact .tb-group { gap: 2px; }
+  .speech-doc.compact .pill { height: 21px; padding: 0 6px; font-size: 11px; gap: 4px; }
+  .speech-doc.compact .tb-group.seg { padding: 1px; }
+  .speech-doc.compact .tb-group.seg .pill { height: 20px; }
+  .speech-doc.compact .pill.hl { padding: 0 5px; }
+  .speech-doc.compact .pill.hl-more { padding: 0 3px; font-size: 8px; }
+  .speech-doc.compact .pill .k { font-size: 9px; }
+  .speech-doc.compact .tb-btn { height: 21px; padding: 0 6px; font-size: 11px; min-width: 22px; }
+  .speech-doc.compact .tb-btn.icon { min-width: 20px; padding: 0 3px; font-size: 13px; }
+  .speech-doc.compact .hl-swatch:not(.big) { width: 15px; height: 15px; }
+  .speech-doc.compact .doc-status { font-size: 10px; padding: 1px 8px; }
+  .speech-doc.compact .outline-head { padding: 5px 6px; }
+  .speech-doc.compact .outline-levels button { width: 19px; height: 19px; font-size: 10px; }
+  .speech-doc.compact .outline-item { padding: 2px 6px 2px 1px; }
+  .speech-doc.compact .outline-row.lvl2 { padding-left: 9px; }
+  .speech-doc.compact .outline-row.lvl3 { padding-left: 16px; }
+  .speech-doc.compact .outline-row.lvl4 { padding-left: 23px; }
+  .speech-doc.compact .doc-page { padding: 8px 12px; }
+  /* What each step gives up. The classes go on .speech-doc from fitRows(), so
+     they are global names here; keep these after the sizes above. */
+  .speech-doc:global(.s1) .pill .k,
+  .speech-doc:global(.s2) .g2,
+  .speech-doc:global(.s3) .g3,
+  .speech-doc:global(.s4) .g4,
+  .speech-doc:global(.s5) .g5,
+  .speech-doc:global(.s6) .g6,
+  .speech-doc:global(.s7) .g7 { display: none; }
+  .speech-doc:global(.s8) .pill { padding: 0 4px; font-size: 10.5px; }
+  .speech-doc:global(.s8) .tb-btn { padding: 0 4px; min-width: 0; }
+  /* Toolbar menus, pinned inside the pane whatever its width. */
+  .pop-backdrop { position: fixed; inset: 0; z-index: 40; }
+  .pop {
+    position: absolute;
+    z-index: 41;
+    top: 100%;
+    margin-top: 3px;
+    width: min(var(--w), calc(100% - 12px));
+    left: clamp(6px, var(--x), max(6px, calc(100% - var(--w) - 6px)));
+    box-sizing: border-box;
+    max-height: calc(100vh - 170px);
+    overflow-y: auto;
+    padding: 8px 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  }
+  .pop.menu { padding: 4px; }
+  .pop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .pop-title { margin: 9px 0 4px; font-size: 11px; color: var(--text-dim); }
+  .menu-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .menu-item:hover { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  .menu-item .k { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+  .menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
   /* Find-in-doc bar */
   .doc-find-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 5px 6px;
     padding: 5px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
@@ -2044,7 +3511,8 @@
   }
   .find-icon { color: var(--text-dim); font-size: 14px; }
   .find-input {
-    flex: 1;
+    flex: 1 1 110px;
+    min-width: 80px;
     max-width: 320px;
     background: var(--bg);
     border: 1px solid var(--border);
@@ -2065,49 +3533,72 @@
   .find-btn:hover:not(:disabled) { border-color: var(--accent); }
   .find-btn:disabled { opacity: 0.4; cursor: default; }
   .find-btn.close { font-size: 16px; }
+  .find-btn.on { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); border-color: var(--accent); }
+  .find-btn.opt { font-size: 11px; font-weight: 600; }
+  .find-btn.opt u { text-decoration-thickness: 1px; }
+  .find-opts, .find-nav { display: inline-flex; gap: 3px; }
+  .find-replace { display: flex; align-items: center; gap: 5px; flex: 1 1 100%; }
+  .find-wide {
+    background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    border-radius: 4px; height: 24px; padding: 0 9px; cursor: pointer; font-size: 12px; font-family: inherit;
+  }
+  .find-wide:hover:not(:disabled) { border-color: var(--accent); }
+  .find-wide:disabled { opacity: 0.4; cursor: default; }
   /* Match highlights (decorations from the search plugin) */
   .doc-page :global(.doc-find) { background: rgba(255, 213, 0, 0.45); border-radius: 2px; }
   .doc-page :global(.doc-find.current) { background: #ff9f1a; color: #000; }
   .tb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: pre;
+    box-sizing: border-box;
+    height: 25px;
     background: none;
     border: 1px solid transparent;
     color: var(--text);
-    border-radius: 4px;
-    padding: 3px 8px;
-    font-size: 13px;
+    border-radius: 5px;
+    padding: 0 7px;
+    font-size: 12px;
+    line-height: 1;
     cursor: pointer;
-    min-width: 28px;
+    min-width: 26px;
     font-family: inherit;
   }
   .tb-btn:hover { background: var(--bg); border-color: var(--border); }
   .tb-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .tb-btn.icon { min-width: 26px; font-size: 14px; }
-  .tb-btn.labeled {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    min-width: auto;
-    padding: 3px 9px;
-  }
-  .tb-btn.labeled .tb-ic { font-size: 14px; line-height: 1; }
-  .tb-btn.read, .tb-btn.send { font-size: 12px; min-width: auto; padding: 3px 10px; }
+  .tb-btn.icon { font-size: 14px; }
+  .tb-btn.read { border-color: var(--border); background: var(--bg); }
   .tb-btn.read.active { background: #2e8b57; border-color: #2e8b57; color: #fff; }
-  .tb-btn.send { color: var(--accent); border-color: var(--accent); }
-  .send-status { font-size: 11px; color: var(--text-dim); }
-  .read-time {
-    display: inline-flex;
+  /* Read times. A slim line under the page, so they never cost toolbar room. */
+  .doc-status {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    font-size: 11px;
+    gap: 0 8px;
+    padding: 3px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
     color: var(--text-dim);
-    white-space: nowrap;
+    font-size: 11px;
+    line-height: 1.5;
+    flex-shrink: 0;
   }
-  .rt-words { font-weight: 700; color: var(--text); }
-  .rt-words::after { content: " words"; font-weight: 400; color: var(--text-dim); }
-  .rt-reader { display: inline-flex; align-items: baseline; gap: 3px; }
-  .rt-name { color: var(--accent); font-weight: 600; }
-  .hl-label { font-size: 11px; color: var(--text-dim); margin: 0 2px; }
+  .doc-status b { color: var(--text); font-weight: 600; }
+  .st + .st::before { content: "·"; margin-right: 8px; opacity: 0.55; }
+  .doc-status .here { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
+  .doc-zoom {
+    margin-left: auto; padding: 0; background: none; border: none; color: var(--text-dim);
+    font: inherit; font-variant-numeric: tabular-nums; cursor: pointer;
+  }
+  .here + .doc-zoom { margin-left: 0; }
+  .doc-zoom:hover { color: var(--text); }
+  .rt-name { color: var(--text); font-weight: 600; }
+  .notice { color: var(--text); font-weight: 600; }
+  .notice button {
+    margin-left: 6px; padding: 0; background: none; border: none;
+    color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer;
+  }
   .hl-swatch {
     width: 18px;
     height: 18px;
@@ -2118,27 +3609,8 @@
   }
   .hl-swatch:hover { outline: 1.5px solid var(--accent); }
   .hl-swatch.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .std-wrap { position: relative; display: inline-flex; }
-  .std-backdrop { position: fixed; inset: 0; z-index: 40; }
-  .std-pop {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    z-index: 41;
-    margin-top: 4px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    white-space: nowrap;
-  }
-  .std-row { display: flex; align-items: center; gap: 5px; }
-  .std-lbl { font-size: 11px; color: var(--text-dim); min-width: 96px; }
-  .std-none, .std-strip {
+  .hl-swatch.big { width: 22px; height: 22px; }
+  .std-strip {
     background: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
@@ -2148,8 +3620,8 @@
     cursor: pointer;
     font-family: inherit;
   }
-  .std-none.sel { border-color: var(--accent); color: var(--accent); }
-  .std-none:hover, .std-strip:hover { border-color: var(--accent); }
+  .std-strip.sel { border-color: var(--accent); color: var(--accent); }
+  .std-strip:hover { border-color: var(--accent); }
   .hl-swatch.clear {
     background: var(--bg) !important;
     color: var(--text-dim);
@@ -2158,88 +3630,163 @@
     align-items: center;
     justify-content: center;
   }
-  .doc-label {
-    margin-left: auto;
-    font-size: 11px;
-    color: var(--text-dim);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
   .doc-body {
+    position: relative;
     flex: 1;
     display: flex;
     min-height: 0;
     overflow: hidden;
   }
   .outline {
+    position: relative;
     width: 140px;
     flex-shrink: 0;
     overflow-y: auto;
     background: var(--panel);
-    padding: 4px 0;
+    padding: 0 0 8px;
     container-type: inline-size;
   }
-  /* When the rail is dragged narrow, drop the "Outline" word rather than let it
-     clip to a ragged sliver - the collapse buttons carry it. */
-  @container (max-width: 124px) {
-    .outline-title { display: none; }
-    .outline .outline-head { justify-content: flex-end; }
+  /* Slim scrollbars: the Windows ones with arrows are as wide as a column of text. */
+  .outline, .doc-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-dim) 45%, transparent) transparent;
+  }
+  /* Too narrow to sit beside the page: it opens over it. */
+  .outline.over {
+    position: absolute;
+    z-index: 11;
+    inset: 0 auto 0 0;
+    max-width: 85%;
+    border-right: 1px solid var(--border);
+    box-shadow: 4px 0 18px rgba(0, 0, 0, 0.22);
+  }
+  .outline-backdrop { position: absolute; inset: 0; z-index: 10; }
+  /* Dragged very narrow: smaller level buttons, so they still fit beside search. */
+  @container (max-width: 132px) {
+    .speech-doc .outline .outline-head { padding: 6px 4px; gap: 3px; }
+    .speech-doc .outline .outline-levels button { width: 16px; }
+    .speech-doc .outline .outline-find-btn { width: 20px; }
+  }
+  @container (max-width: 96px) {
+    .speech-doc .outline .outline-levels { gap: 0; }
+    .speech-doc .outline .outline-levels button { width: 14px; }
   }
   /* Draggable seam between the outline rail and the page - set the rail to any
      width you like; it's remembered. Thin, with a grip so it reads as grabbable. */
   .outline-divider {
     width: 5px;
+    margin: 0 -2px;
+    z-index: 3;
     flex-shrink: 0;
     cursor: col-resize;
-    background: var(--border);
     position: relative;
-    transition: background 0.15s;
+  }
+  /* A hairline that thickens when grabbed. */
+  .outline-divider::after {
+    content: "";
+    position: absolute;
+    inset: 0 2px;
+    background: var(--border);
+    transition: background 0.15s, inset 0.15s;
   }
   .outline-divider::before {
     content: "";
     position: absolute;
+    z-index: 1;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 2px;
-    height: 22px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--text-dim) 55%, transparent);
+    width: 3px;
+    height: 26px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--text-dim) 60%, var(--panel));
   }
-  .outline-divider:hover,
-  .outline-divider.dragging { background: var(--accent); }
+  .outline-divider:hover::after,
+  .outline-divider.dragging::after { inset: 0 1px; background: var(--accent); }
   .outline-divider:hover::before,
-  .outline-divider.dragging::before { background: #fff; }
+  .outline-divider.dragging::before { background: var(--accent); }
+  /* The outline's own header: levels on the left, search on the right. Stays put
+     while the headings scroll under it. */
   .outline-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 8px;
+    margin-bottom: 4px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .outline-levels {
+    display: flex;
+    flex-shrink: 0;
+    padding: 1px;
+    gap: 1px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .outline-levels button {
+    width: 22px; height: 21px; padding: 0;
+    background: none; border: none; border-radius: 5px;
+    color: var(--text-dim); font: 700 11px/1 inherit; font-family: inherit;
+    cursor: pointer;
+  }
+  .outline-levels button:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+  .outline-levels button.on { color: #fff; background: var(--accent); }
+  .outline-find-btn {
+    margin-left: auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; padding: 0;
+    background: none; border: 1px solid transparent; border-radius: 6px;
+    color: var(--text-dim); cursor: pointer;
+  }
+  .outline-find-btn:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+  .outline-find-btn.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .outline-find {
+    flex: 1 0 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 4px 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .outline-find:focus { border-color: var(--accent); }
+  .outline-empty { font-size: 11.5px; color: var(--text-dim); padding: 6px 12px; }
+  .outline-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 4px;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-dim);
-    font-weight: 700;
-    padding: 3px 6px 5px 9px;
+    margin: 0 5px;
+    border-radius: 5px;
+    /* Thousands of rows in a big file: the ones out of sight skip layout and paint. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 23px;
   }
-  .outline-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .outline-levels { display: flex; gap: 2px; flex-shrink: 0; }
-  .outline-levels button {
-    background: var(--bg); border: 1px solid var(--border); color: var(--text-dim);
-    border-radius: 4px; width: 17px; height: 17px; font-size: 9px; cursor: pointer; padding: 0;
+  .outline-row:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  /* The heading you're in. */
+  .outline-row.cur {
+    background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+    box-shadow: inset 2px 0 var(--accent);
   }
-  .outline-levels button:hover { color: var(--text); border-color: var(--accent); }
-  .outline-empty { font-size: 11px; color: var(--text-dim); padding: 4px 9px; }
-  .outline-row { display: flex; align-items: center; }
-  .outline-row.lvl1 { padding-left: 2px; }
-  .outline-row.lvl2 { padding-left: 11px; }
-  .outline-row.lvl3 { padding-left: 20px; }
-  .outline-row.lvl4 { padding-left: 29px; }
+  .outline-row.lvl1 { padding-left: 1px; }
+  .outline-row.lvl2 { padding-left: 10px; }
+  .outline-row.lvl3 { padding-left: 19px; }
+  .outline-row.lvl4 { padding-left: 28px; }
   .outline-arrow {
     background: none; border: none; color: var(--text-dim); cursor: pointer;
-    width: 13px; font-size: 9px; padding: 0; flex-shrink: 0;
+    width: 14px; height: 16px; font-size: 9px; padding: 0; flex-shrink: 0;
+    opacity: 0.75; transition: transform 0.12s;
   }
+  .outline-arrow.open { transform: rotate(90deg); }
+  .outline-arrow:hover { opacity: 1; color: var(--text); }
   .outline-arrow.ghost { cursor: default; }
   .outline-item {
     flex: 1;
@@ -2248,17 +3795,86 @@
     background: none;
     border: none;
     color: var(--text);
+    font-family: inherit;
     font-size: 12px;
+    line-height: 1.35;
     padding: 3px 7px 3px 1px;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .outline-item:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-  .outline-row.lvl1 .outline-item { font-weight: 700; }
+  .outline-row.lvl1 .outline-item { font-weight: 700; font-size: 12.5px; }
   .outline-row.lvl2 .outline-item { font-weight: 600; }
-  .outline-row.lvl4 .outline-item { color: var(--text-dim); }
+  .outline-row.lvl3 .outline-item { font-weight: 500; }
+  .outline-row.lvl4 .outline-item { color: var(--text-dim); font-size: 11.5px; }
+  .outline-row.cur .outline-item { color: var(--text); }
+  /* Dragging a heading: where it will land. */
+  .outline-drop {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 0;
+    border-top: 2px solid var(--accent);
+    transform: translateY(-1px);
+    pointer-events: none;
+    z-index: 3;
+  }
+  .outline-drop::before {
+    content: "";
+    position: absolute;
+    left: -3px;
+    top: -5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .outline-drop.copy { border-top-style: dashed; }
+  /* Rows you've Ctrl/Shift-clicked. */
+  .outline-row.picked { background: color-mix(in srgb, var(--accent) 32%, var(--panel)); }
+  .outline-row.picked .outline-item { color: var(--text); }
+  .outline-num { font-weight: 700; margin-right: 4px; color: var(--accent); }
+  .outline-hits {
+    flex-shrink: 0;
+    margin-right: 5px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: rgba(255, 213, 0, 0.55);
+    color: #000;
+    font-size: 10px;
+    line-height: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ctx-menu {
+    position: fixed;
+    z-index: 41;
+    width: 210px;
+    padding: 4px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  }
+  .ctx-title {
+    padding: 4px 8px 5px;
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Card numbers (drawn, not typed), as in CardMirror. */
+  .doc-page :global(.pmd-card-number) {
+    display: inline-block;
+    margin-right: 0.4em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  .outline.dragging .outline-row:hover { background: none; }
+  :global(body.outline-dragging) { cursor: grabbing; user-select: none; }
+  :global(body.outline-dragging) .outline-item { cursor: grabbing; }
   /* Full-bleed editor (like CardMirror) - no floating "paper" page, the text
      fills the whole panel edge to edge, top to bottom. */
   .doc-scroll {
@@ -2269,6 +3885,76 @@
     /* Containing block for the hover cite label below. */
     position: relative;
   }
+  /* Save As panel (Ctrl+Shift+S). */
+  .save-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.35); }
+  .save-panel {
+    position: fixed;
+    z-index: 61;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(420px, calc(100vw - 24px));
+    box-sizing: border-box;
+    padding: 14px 16px 12px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+  }
+  .save-head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+  .save-x { background: none; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer; line-height: 1; }
+  .save-x:hover { color: var(--text); }
+  .save-label { display: block; margin: 10px 0 5px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+  .save-name {
+    display: flex; align-items: center;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--bg); padding: 0 8px;
+  }
+  .save-name:focus-within { border-color: var(--accent); }
+  .save-name input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: var(--text); font: inherit; font-size: 13.5px; padding: 6px 0; }
+  .save-name span { color: var(--text-dim); font-size: 13px; }
+  .save-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+  .save-opt {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    padding: 9px 10px; text-align: left; cursor: pointer;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; font-family: inherit;
+  }
+  .save-opt:hover, .save-opt:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); outline: none; }
+  .save-opt b { font-size: 13px; }
+  .save-opt span { font-size: 11px; color: var(--text-dim); line-height: 1.3; }
+  .save-msg { margin-top: 10px; font-size: 12px; color: #e0a030; }
+  .save-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+  .save-cancel {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 14px; cursor: pointer; font-family: inherit; font-size: 12.5px;
+  }
+  .save-cancel:hover { border-color: var(--accent); }
+  /* Page drag: the grip in the left margin, and where the card will land. */
+  .card-grip {
+    position: absolute;
+    left: 2px;
+    width: 11px;
+    z-index: 6;
+    border-radius: 3px;
+    cursor: grab;
+    opacity: 0.45;
+    background-image: radial-gradient(circle, #7a7a7a 1.1px, transparent 1.3px);
+    background-size: 5px 5px;
+    background-position: center;
+  }
+  .card-grip:hover { opacity: 1; background-color: rgba(26, 111, 212, 0.12); }
+  .page-drop {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    height: 0;
+    border-top: 3px solid #1a6fd4;
+    transform: translateY(-1px);
+    pointer-events: none;
+    z-index: 6;
+  }
+  .page-drop.copy { border-top-style: dashed; }
   /* The hovered card's cite, at the right edge and level with the line under the
      pointer. Informational only - it must never take a click or a caret. */
   .cite-hover {
@@ -2307,7 +3993,9 @@
   }
   :global([data-theme="dark"]) .doc-page { background: #1c1c1c; }
   :global([data-theme="slate"]) .doc-page { background: #2b3038; }
-  .doc-page :global(.ProseMirror) { min-height: 100%; caret-color: #1a6fd4; }
+  .doc-page :global(.doc-view) { min-height: 100%; display: flex; flex-direction: column; }
+  .doc-page :global(.doc-view[hidden]) { display: none; }
+  .doc-page :global(.ProseMirror) { flex: 1; min-height: 100%; caret-color: #1a6fd4; }
   :global([data-theme="dark"]) .doc-page :global(.ProseMirror),
   :global([data-theme="slate"]) .doc-page :global(.ProseMirror) { caret-color: #4a9eff; }
 </style>

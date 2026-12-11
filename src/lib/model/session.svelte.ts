@@ -603,6 +603,14 @@ class SessionStore {
    *  something. Supabase presence can be absent entirely; then it's ignored. */
   private presenceSeen = false;
   private ch: Channel | null = null;
+  /** Shared speech docs (doc/share/hub.svelte.ts) ride this connection. They
+   *  keep their own versions and resend what's missed, so a message that can't
+   *  go now is dropped, never queued to land late. */
+  docSink: ((p: Record<string, unknown>) => void) | null = null;
+  docLeaving: (() => void) | null = null;
+  sendDoc(payload: Record<string, unknown>): boolean {
+    return this.ch?.broadcast("doc", { ...payload, from: this.clientId }, false) ?? false;
+  }
   private clientId = crypto.randomUUID();
   /** One shadow per open document - a separate-flows session diffs both. */
   private shadows = new Map<string, Shadow>();
@@ -840,6 +848,7 @@ class SessionStore {
    * this says you are done with it.
    */
   leave(): void {
+    this.docLeaving?.(); // while there is still a connection to say so on
     this.ch?.broadcast("bye", { clientId: this.clientId });
     this.forget();
     this.reset();
@@ -1431,6 +1440,9 @@ class SessionStore {
         };
         return;
       }
+      case "doc":
+        this.docSink?.(p);
+        return;
       case "bye":
         this.peerOnline = false;
         this.peerHidden = false;

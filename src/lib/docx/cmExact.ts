@@ -36,6 +36,12 @@ export async function cmDocFromBytes(buf: ArrayBuffer, isCmir: boolean): Promise
   }
 }
 
+/** A .docx exactly as CardMirror reads it (marks untouched), parsed in the
+ *  worker. Throws when the file can't be read, so the caller can say so. */
+export function docxToCMDoc(buf: ArrayBuffer): Promise<CMDoc> {
+  return docxInWorker(buf);
+}
+
 // ---- fromDocx in a worker ----------------------------------------------------
 // A big .docx is one multi-second task; in a worker the window stays live.
 // If a worker can't be made (or dies), the same work runs here instead - slower

@@ -34,8 +34,13 @@ const LS_MAX_CHARS = 128 * 1024;
  * AWAIT it - closing Nimbus force-quits the process, which would otherwise kill
  * an in-flight IPC write. Every other caller can keep ignoring the result.
  */
+/** A value already turned into JSON text, so saveBlob doesn't do it again. */
+export class RawJSON {
+  constructor(readonly text: string) {}
+}
+
 export function saveBlob(name: string, value: unknown): Promise<void> {
-  const json = doing("saving", () => JSON.stringify(value));
+  const json = value instanceof RawJSON ? value.text : doing("saving", () => JSON.stringify(value));
   // Outside Tauri localStorage is the ONLY store, so it always gets the write.
   if (!inTauri() || json.length <= LS_MAX_CHARS) {
     try {

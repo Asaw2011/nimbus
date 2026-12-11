@@ -877,7 +877,9 @@ function buildDrawingXml(opts: {
   alt: string;
 }): string {
   const { rId, cx, cy, docPrId, alt } = opts;
-  const altEsc = escText(alt);
+  // Attribute context: a raw `"` (an "America First" caption) would end the
+  // attribute early, and Word refuses to open the file. (CardMirror 1.18.2.)
+  const altEsc = escAttr(alt);
   const name = `Picture ${docPrId}`;
   return (
     '<w:drawing>' +

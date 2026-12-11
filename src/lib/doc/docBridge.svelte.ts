@@ -56,7 +56,7 @@ class DocBridge {
   }
 
   /** Pop a doc out into its own window (or focus it if already open). */
-  async popOut(id: string, name: string): Promise<void> {
+  async popOut(id: string, name: string, shared = false): Promise<void> {
     if (!inTauri) { this.add(id); return; }
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     const label = winLabel(id);
@@ -67,7 +67,7 @@ class DocBridge {
       return;
     }
     const win = new WebviewWindow(label, {
-      url: `/?docwin=1&docid=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`,
+      url: `/?docwin=1&docid=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}${shared ? "&shared=1" : ""}`,
       title: `Nimbus - ${name}`,
       width: 820,
       height: 1000,

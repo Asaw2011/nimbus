@@ -2,6 +2,7 @@
   import { settings, TAB_SIZES } from "$lib/model/settings.svelte";
   import { initSnippets } from "$lib/model/snippets";
   import { guardPageZoom } from "$lib/util/pinch";
+  import { guardBrowserKeys } from "$lib/util/browserKeys";
   import { onMount } from "svelte";
   import "$lib/theme.css"; // the two themes (Dark/Light) + base body styles
   import "$lib/fonts.css"; // bundled Lexend + Calibri(Carlito), offline
@@ -12,6 +13,7 @@
 
   onMount(() => void initSnippets());
   onMount(guardPageZoom);
+  onMount(guardBrowserKeys);
 
   $effect(() => {
     document.documentElement.dataset.theme = settings.theme;

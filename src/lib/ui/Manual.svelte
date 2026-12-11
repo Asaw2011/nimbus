@@ -219,6 +219,21 @@
             <li>Nothing about a flow is stored on a server; the connection is only a relay. Close the panel and flowing carries on.</li>
           </ul>
 
+          <h3>Sharing a speech doc</h3>
+          <p>
+            While you're connected, <b>Share</b> in the speech doc's tab row sends the doc you're in to
+            your partner. They get a note with <b>Open it</b> / <b>Not now</b>. Once they open it, you're
+            both in the same doc, like a Google Doc: every edit shows up on both screens right away, and a
+            purple line with their name shows where they are.
+          </p>
+          <ul>
+            <li>You can both type at once, even in the same card. Undo only takes back your own edits.</li>
+            <li>If the connection drops, keep working. Your edits go through when it's back.</li>
+            <li>In the rare case you both change the same spot while apart and your edit can't be kept, your version is saved under <b>Closed</b> in the doc tabs.</li>
+            <li><b>Stop</b> ends the sharing for both of you, and you each keep your copy. Closing the doc does the same.</li>
+            <li>The doc goes straight from one Nimbus to the other and is never stored on a server. Your partner needs Nimbus 1.8.6 or newer.</li>
+          </ul>
+
           <h3>Partner lanes</h3>
           <p>
             Pick <b>I'm Aff</b> or <b>I'm Neg</b> when you make a flow and every
@@ -471,12 +486,15 @@
             <li><b>Structure</b> pills: Pocket <kbd>{mod}1</kbd>, Hat <kbd>{mod}2</kbd>, Block <kbd>{mod}3</kbd>, Tag <kbd>{mod}4</kbd>, Analytic <kbd>{mod}5</kbd>, Undertag <kbd>{mod}6</kbd>, Body <kbd>{mod}0</kbd>.</li>
             <li><b>Read markings</b>: Cite <kbd>{mod}9</kbd>, Emphasis <kbd>{mod}↓</kbd>, Underline <kbd>{mod}↑</kbd>, Clear <kbd>{mod}←</kbd>. Plus B / I / strikethrough and highlight colors.</li>
             <li><b>Find in doc</b> (<kbd>{mod}F</kbd>): highlights every match; Enter / Shift-Enter cycle.</li>
-            <li><b>Read mode</b>: shows only the read-aloud (highlighted) text.</li>
-            <li><b>Standardize highlighting</b> (Std ▾): rewrite every highlight to one color - optionally keeping one color as an exception.</li>
+            <li><b>Verbatim keys</b>: Pocket <kbd>F4</kbd>, Hat <kbd>F5</kbd>, Block <kbd>F6</kbd>, Tag <kbd>F7</kbd>, Cite <kbd>F8</kbd>, Underline <kbd>F9</kbd>, Emphasis <kbd>F10</kbd>, Highlight <kbd>F11</kbd>, Clear <kbd>F12</kbd>. With nothing selected, Cite, Underline, Emphasis and Clear act on the word you're in.</li>
+            <li><b>Shrink</b> a card's unread text with <kbd>{combosLabel(km.docShrink, mac)}</kbd> (press again for smaller), and bring it back with <kbd>{combosLabel(km.docRegrow, mac)}</kbd>.</li>
+            <li><b>Get around</b>: <kbd>{combosLabel(km.docPrevHeading, mac)}</kbd> / <kbd>{combosLabel(km.docNextHeading, mac)}</kbd> jump between headings, <kbd>{combosLabel(km.docMoveUp, mac)}</kbd> / <kbd>{combosLabel(km.docMoveDown, mac)}</kbd> move a card or a whole block.</li>
+            <li><b>Read mode</b> (<kbd>{combosLabel(km.docReadMode, mac)}</kbd>): shows only the read-aloud text and locks the doc, so a stray key can't change a card. <kbd>Space</kbd> marks where you stopped with the time; press it again there to take the mark out. The line at the bottom shows the read time for the whole doc and for the card you're on.</li>
+            <li><b>Standardize highlighting</b> (the ▾ beside the highlight color): rewrite every highlight to one color - optionally keeping one color as an exception.</li>
             <li><b>Backspace</b> on an empty heading/tag removes it. Empty headings don't clutter the outline.</li>
-            <li><b>Outline</b> (left) jumps to any heading; collapse to Pocket / Hat / Block.</li>
+            <li><b>Outline</b> (☰) jumps to any heading; collapse to Pocket / Hat / Block. In a narrow doc it opens over the page. Buttons that don't fit are in the <b>⋯</b> menu.</li>
             <li><b>Maximize</b> to fill the window, or <b>Pop out</b> into its own window. Drag the divider to resize; it can go narrow.</li>
-            <li><b>Multiple docs</b>: the tab bar above the doc holds several independent docs - <b>+</b> makes a new one, <b>Open</b> imports a <b>.docx</b> into its own doc, double-click a tab to rename, <b>×</b> to close. Each keeps its own content, saved automatically.</li>
+            <li><b>Multiple docs</b>: the tab bar above the doc holds several independent docs - <b>+</b> makes a new one, <b>Open</b> imports a <b>.docx</b> into its own doc, double-click a tab to rename, <b>×</b> to close. A closed doc can be brought back from <b>Closed</b> beside the tabs. Each keeps its own content, saved automatically.</li>
             <li><b>Pop out</b> (⇱ on a tab) opens a doc in its own window - you can have several out at once. The <b>main</b> doc (the flow-linked one) is always the docked tab; click a tab to make it the main.</li>
             <li><b>The speech doc</b> (<b>★</b>): click the star on any doc's tab to mark it as your speech doc - the one you're building. The star turns gold. Setting it makes that doc the docked/main doc so sends always land in it.</li>
             <li><b>Send to speech</b> (<kbd>`</kbd> / <kbd>~</kbd>, fixed): from any other doc (typically a source doc popped out into its own window), press this to send the current card/selection to your <b>★ speech doc</b> at its cursor - like Verbatim/CardMirror. If the speech doc isn't open, the card is appended to it.</li>
@@ -495,6 +513,7 @@
           <ul>
             <li><b>Save</b>: select text in the doc, open Quick Cards, click <b>＋ Save selection</b>, give it a name and optional tags.</li>
             <li><b>Insert</b>: open the palette, search by name / tag / text, and click a card (or Enter for the top match) to drop it at the cursor.</li>
+            <li><b>Copy</b> puts a card on the clipboard with its formatting, to paste anywhere.</li>
             <li><b>Delete</b> with the <b>×</b> on any card.</li>
             <li><b>On the flow</b>: the <b>★</b> button in the top bar opens the same library - <b>drag a card onto the grid</b>, or click it to drop into the current cell (as plain text).</li>
             <li>The library persists across sessions and is saved with your setup.</li>

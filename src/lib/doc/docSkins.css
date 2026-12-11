@@ -1,0 +1,263 @@
+/* The speech doc's look for the two icon-bar toolbar styles (Settings →
+ * Appearance → Toolbar). Simple needs nothing here: its look IS SpeechDoc.svelte.
+ *
+ * Skins only. Same buttons, same order, same size steps: what a narrow bar gives
+ * up is decided by BAR_STEPS in SpeechDoc.svelte, so nothing here may hide a
+ * button, and nothing here sets a height.
+ *
+ * Every color comes from the theme's own variables, so one sheet covers all nine
+ * color themes. Retro re-declares those variables for the silver parts. */
+
+/* ── Traditional (retro builds on it) ──────────────────────────────────────── */
+.speech-doc.trad {
+  /* the doc's own heading colors (Settings → Speech doc), as in the page */
+  --ink-analytic: var(--pmd-color-analytic);
+  --ink-undertag: var(--pmd-color-undertag);
+}
+:is([data-theme="dark"], [data-theme="slate"], [data-theme="midnight"]) .speech-doc.trad:not(.retro) {
+  --ink-analytic: #9dbbe6;
+  --ink-undertag: color-mix(in srgb, var(--pmd-color-undertag) 38%, #d6f5c4);
+}
+
+/* flat buttons, thin lines between groups: the flow's own bar */
+.speech-doc.trad .doc-toolbar { gap: 4px 6px; }
+.speech-doc.trad .tb-group { gap: 1px; padding-right: 6px; border-right: 1px solid var(--border); }
+.speech-doc.trad .tb-group.end { padding-right: 0; border-right: none; }
+.speech-doc.trad .pill,
+.speech-doc.trad .tb-btn { background: transparent; border-color: transparent; }
+.speech-doc.trad .pill:hover,
+.speech-doc.trad .tb-btn:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-color: var(--border);
+}
+.speech-doc.trad .pill.active,
+.speech-doc.trad .tb-btn.active {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* each style button is written in its own style */
+.speech-doc.trad .nm { display: inline-block; line-height: 1.15; text-underline-offset: 2px; }
+.speech-doc.trad .nm-pocket { font-weight: 700; border: 1.5px solid currentColor; padding: 0 4px; }
+.speech-doc.trad .nm-hat { font-weight: 700; text-decoration: underline double 1px; }
+.speech-doc.trad .nm-block { font-weight: 700; text-decoration: underline 1px; }
+.speech-doc.trad .nm-tag { font-weight: 700; }
+.speech-doc.trad .nm-analytic { font-weight: 700; color: var(--ink-analytic); }
+.speech-doc.trad .nm-undertag { font-style: italic; color: var(--ink-undertag); }
+.speech-doc.trad .nm-cite_mark { font-weight: 700; }
+.speech-doc.trad .nm-underline_mark { text-decoration: underline 1px; }
+.speech-doc.trad .nm-emphasis_mark {
+  font-weight: 700; text-decoration: underline 1px;
+  border: 1px solid currentColor; padding: 0 3px;
+}
+
+/* the highlight button shows its color, its arrow stays attached to it */
+.speech-doc.trad .hl-split { border-radius: 5px; }
+.speech-doc.trad .hl-split:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+
+/* action colors, as on the flow's bar */
+.speech-doc.trad .tb-btn .star { color: var(--mark-star); }
+.speech-doc.trad .tb-btn.read { border-color: var(--analytic); color: color-mix(in srgb, var(--analytic) 82%, var(--text)); font-weight: 600; }
+.speech-doc.trad .tb-btn.read.active { background: #2e8b57; border-color: #2e8b57; color: #fff; }
+
+/* joined flat tabs, like the sheet tabs */
+.doc-tabs.trad { padding: 0; gap: 0; align-items: stretch; }
+.doc-tabs.trad .doc-tab {
+  border: none; border-right: 1px solid var(--border); border-radius: 0; background: transparent;
+  box-shadow: inset 0 -2px transparent;
+}
+.doc-tabs.trad .doc-tab:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.doc-tabs.trad .doc-tab.active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  box-shadow: inset 0 -2px var(--accent);
+}
+.doc-tabs.trad .doc-tab.out { border-right-style: dashed; }
+.doc-tabs.trad :is(.doc-tab-add, .doc-tab-open, .doc-tab-reopen) {
+  background: transparent; border-color: transparent; border-radius: 0;
+}
+.doc-tabs.trad :is(.doc-tab-add, .doc-tab-open, .doc-tab-reopen):hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.doc-tabs.trad .doc-tab-status { align-self: center; }
+
+/* ── Retro ─────────────────────────────────────────────────────────────────── */
+/* The silver parts get their own set of colors, so everything inside them reads
+   the same on a light or a dark flow. The page keeps the theme's. */
+.speech-doc.retro :is(.doc-toolbar, .doc-find-bar, .doc-status, .outline-head),
+.doc-tabs.retro,
+.window-bar.retro {
+  --panel: #c0c0c0;
+  --bg: #fff;
+  --border: #808080;
+  --text: #000;
+  --text-dim: #3c3c3c;
+  --accent: #000080;
+  --analytic: #005c1e;
+  --mark-star: #7a5200;
+  --mark-dropped: #a00000;
+  background: #c0c0c0;
+  color: #000;
+  border-color: #808080;
+  font-family: Tahoma, "MS Sans Serif", Geneva, sans-serif;
+  color-scheme: light;
+}
+.speech-doc.retro .doc-toolbar { box-shadow: inset 0 1px #fff; gap: 4px 6px; }
+.speech-doc.retro .tb-group { gap: 2px; border-right: none; padding-right: 0; }
+.speech-doc.retro .tb-group + .tb-group:not(.end) { padding-left: 8px; box-shadow: inset 1px 0 #808080, inset 2px 0 #fff; }
+
+.speech-doc.retro :is(.pill, .tb-btn, .find-btn, .std-strip, .outline-levels button),
+.doc-tabs.retro :is(.doc-tab-add, .doc-tab-open, .doc-tab-reopen),
+.window-bar.retro :is(.search-btn, .dock-btn) {
+  background: #c0c0c0;
+  color: #000;
+  border: 1px solid;
+  border-color: #fff #404040 #404040 #fff;
+  border-radius: 0;
+  box-shadow: inset -1px -1px #808080, inset 1px 1px #dfdfdf;
+}
+.speech-doc.retro :is(.pill, .tb-btn, .find-btn, .std-strip, .outline-levels button):hover,
+.doc-tabs.retro :is(.doc-tab-add, .doc-tab-open, .doc-tab-reopen):hover,
+.window-bar.retro :is(.search-btn, .dock-btn):hover {
+  background: #c8c8c8;
+  border-color: #fff #404040 #404040 #fff;
+}
+.speech-doc.retro :is(.pill, .tb-btn).active,
+.speech-doc.retro :is(.pill, .tb-btn, .find-btn, .std-strip):active,
+.speech-doc.retro .std-strip.sel {
+  background: #b8b8b8;
+  color: #000;
+  border-color: #404040 #fff #fff #404040;
+  box-shadow: inset 1px 1px #808080;
+}
+.speech-doc.retro .tb-btn.read.active { color: #005c1e; }
+.speech-doc.retro .pill .k { color: #3c3c3c; }
+.speech-doc.retro .hl-split,
+.speech-doc.retro .hl-split:hover { border-radius: 0; background: none; }
+.speech-doc.retro .hl-swatch { border-color: #404040; border-radius: 0; }
+.speech-doc.retro .pop {
+  border: 1px solid;
+  border-color: #fff #404040 #404040 #fff;
+  border-radius: 0;
+  box-shadow: inset -1px -1px #808080, inset 1px 1px #dfdfdf, 3px 3px 0 rgba(0, 0, 0, 0.3);
+}
+.speech-doc.retro .menu-item { border-radius: 0; }
+.speech-doc.retro .menu-item:hover { background: #000080; color: #fff; }
+.speech-doc.retro .menu-item:hover .k { color: #fff; }
+.speech-doc.retro .find-input {
+  border-radius: 0;
+  border-color: #808080 #fff #fff #808080;
+  box-shadow: inset 1px 1px #404040;
+}
+.speech-doc.retro .doc-status { border-top: 1px solid #fff; box-shadow: 0 -1px #808080; }
+
+.doc-tabs.retro { padding: 3px 4px 0; gap: 2px; align-items: flex-end; }
+.doc-tabs.retro .doc-tab,
+.doc-tabs.retro .doc-tab:hover {
+  border: 1px solid;
+  border-color: #fff #404040 #808080 #fff;
+  border-radius: 3px 3px 0 0;
+  background: #b4b4b4;
+  box-shadow: inset -1px 0 #808080;
+}
+.doc-tabs.retro .doc-tab.active { background: #c0c0c0; border-bottom-color: #c0c0c0; }
+
+/* ── The page takes the theme's paper ──────────────────────────────────────── */
+/* These four tint the flow's cells a hair off white; the doc sits next to them,
+   so it uses the same paper. Too light a tint to touch contrast. */
+:is([data-theme="paper"], [data-theme="cream"], [data-theme="sky"], [data-theme="mist"]) .speech-doc :is(.doc-scroll, .doc-page) {
+  background: var(--cell-bg);
+}
+.speech-doc.retro { --ink-undertag: color-mix(in srgb, var(--pmd-color-undertag) 75%, #000); }
+.speech-doc.retro .outline-head { letter-spacing: 0; }
+
+/* ── your partner's cursor in a shared doc ── */
+.speech-doc .peer-sel { background: color-mix(in srgb, #8b5cf6 26%, transparent); }
+.speech-doc .peer-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1em;
+  vertical-align: text-bottom;
+  pointer-events: none;
+  user-select: none;
+}
+.speech-doc .peer-caret::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: -0.1em;
+  width: 2px;
+  height: 1.2em;
+  background: #8b5cf6;
+}
+.speech-doc .peer-flag {
+  position: absolute;
+  left: -1px;
+  top: -0.1em;
+  transform: translateY(-100%);
+  padding: 1px 5px;
+  border-radius: 4px 4px 4px 0;
+  background: #8b5cf6;
+  color: #fff;
+  font: 600 10px/1.35 system-ui, sans-serif;
+  letter-spacing: 0;
+  text-decoration: none;
+  white-space: nowrap;
+  z-index: 3;
+  animation: peer-flag 2.4s ease-in forwards;
+}
+/* The name shows as they move, then gets out of the way; the line stays. */
+@keyframes peer-flag { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.doc-tabs.retro :is(.share, .share-state), .window-bar.retro :is(.share, .share-state) {
+  background: #c0c0c0;
+  color: #000;
+  border: 1px solid;
+  border-color: #fff #404040 #404040 #fff;
+  border-radius: 0;
+}
+.speech-doc.retro .outline-levels button.on {
+  color: #000080;
+  border-color: #404040 #fff #fff #404040;
+  box-shadow: inset 1px 1px #808080;
+}
+
+/* ── 1.8.8 cleanup: the joined strips and tabs are Simple's look ── */
+.speech-doc.trad .tb-group.seg {
+  background: none; border: none; border-radius: 0;
+  padding: 0 6px 0 0; border-right: 1px solid var(--border);
+}
+.speech-doc.trad .tb-group.seg .pill { height: 25px; }
+.speech-doc.trad.compact .tb-group.seg .pill { height: 21px; }
+.speech-doc.trad .tb-group.seg .pill.active {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel)); border-color: var(--accent);
+}
+.doc-tabs.trad:not(.retro) { background: var(--panel); }
+.doc-tabs.trad .doc-tab { margin-bottom: 0; padding-bottom: 0; }
+.doc-tabs.trad:not(.retro) > :not(.doc-tab) { margin-bottom: 0; }
+.doc-tabs.retro .doc-tab { margin-bottom: -1px; }
+.speech-doc.retro .outline-levels { background: none; border: none; padding: 0; gap: 2px; }
+.speech-doc.retro .outline-levels button { width: 19px; height: 19px; }
+.speech-doc.retro .outline-levels button.on { background: #c0c0c0; }
+.speech-doc.retro :is(.outline-find-btn, .outline-find) { border-radius: 0; }
+.speech-doc.retro .outline-row { border-radius: 0; }
+.speech-doc.retro .outline-row.cur { background: #000080; box-shadow: none; }
+.speech-doc.retro .outline-row.cur .outline-item,
+.speech-doc.retro .outline-row.cur .outline-arrow { color: #fff; }
+
+/* Find options, Replace, picked outline rows, the heading menu. */
+.speech-doc.retro .find-btn.on {
+  color: #000080;
+  border-color: #404040 #fff #fff #404040;
+  box-shadow: inset 1px 1px #808080;
+  background: #c0c0c0;
+}
+.speech-doc.retro .find-wide {
+  background: #c0c0c0; color: #000; border-radius: 0;
+  border: 1px solid; border-color: #fff #404040 #404040 #fff;
+}
+.speech-doc.retro .outline-row.picked { background: #a0a0d8; }
+.speech-doc.retro .ctx-menu { border-radius: 0; background: #c0c0c0; border-color: #fff #404040 #404040 #fff; box-shadow: 1px 1px #000; }
+.speech-doc.retro .ctx-menu .menu-item { border-radius: 0; color: #000; }
+.speech-doc.retro .ctx-menu .menu-item:hover { background: #000080; color: #fff; }
+.speech-doc.retro .outline-hits { border-radius: 0; }

@@ -7,9 +7,19 @@ import { saveBlob, loadBlob } from "$lib/model/blobs";
 import { loadDocContent, saveDocContent } from "./docBridge.svelte";
 import { uid } from "$lib/model/types";
 
+/** This doc is being shared with your partner (share/hub.svelte.ts). */
+export interface DocShare {
+  sh: string;
+  role: "owner" | "guest";
+  /** The partner session it belongs to. */
+  room: string;
+  /** Offered, and they haven't opened it yet. */
+  asking?: boolean;
+}
 export interface DocEntry {
   id: string;
   name: string;
+  share?: DocShare;
 }
 
 // Doc lists are scoped PER FLOW: each round keeps its own set of speech docs, so
@@ -20,12 +30,26 @@ export interface DocEntry {
 // unique doc id, so it never needs round scoping.
 const LIST_PREFIX = "docs-list-";
 
+/** Closing a tab keeps the doc for this many closes, so it can be reopened.
+ *  Closing used to blank the content on the spot - one stray click on the x
+ *  and the speech was gone for good. */
+const CLOSED_MAX = 12;
+
+interface SavedList {
+  docs: DocEntry[];
+  activeId: string | null;
+  speechDocId?: string | null;
+  closed?: DocEntry[];
+}
+
 class DocsStore {
   docs = $state<DocEntry[]>([]);
   activeId = $state<string | null>(null);
   // The doc that receives ` / ~ "send to speech" sends - your speech in progress.
   // CardMirror/Verbatim call this "the speech"; here it's marked with a ★ on its tab.
   speechDocId = $state<string | null>(null);
+  /** Closed docs that can still be reopened, newest first. */
+  closed = $state<DocEntry[]>([]);
   private currentRoundId: string | null = null;
 
   private listKey(roundId: string): string {
@@ -43,7 +67,8 @@ class DocsStore {
       try { await flushDocs(); } catch { /* best-effort */ }
     }
     this.currentRoundId = roundId;
-    const saved = await loadBlob<{ docs: DocEntry[]; activeId: string | null; speechDocId?: string | null }>(this.listKey(roundId));
+    const saved = await loadBlob<SavedList>(this.listKey(roundId));
+    this.closed = saved?.closed ?? [];
     if (saved?.docs?.length) {
       this.docs = saved.docs;
       const has = (id: string | null | undefined) => !!id && saved.docs.some((d) => d.id === id);
@@ -90,8 +115,12 @@ class DocsStore {
   close(id: string): void {
     const idx = this.docs.findIndex((d) => d.id === id);
     if (idx < 0) return;
+    // Kept, not blanked: reopen() brings it back. Only the oldest drop off.
+    const { share: _stopped, ...entry } = this.docs[idx];
+    const kept = [entry, ...this.closed.filter((d) => d.id !== id)];
+    for (const old of kept.slice(CLOSED_MAX)) void saveDocContent(old.id, null);
+    this.closed = kept.slice(0, CLOSED_MAX);
     this.docs = this.docs.filter((d) => d.id !== id);
-    saveDocContent(id, null);
     if (this.docs.length === 0) {
       this.newDoc("Speech");
       return;
@@ -99,6 +128,45 @@ class DocsStore {
     if (this.activeId === id) this.activeId = this.docs[Math.max(0, idx - 1)].id;
     // Closing the speech doc hands the ★ to the neighbour so a target always exists.
     if (this.speechDocId === id) this.speechDocId = this.docs[Math.max(0, idx - 1)].id;
+    this.persist();
+  }
+
+  /** Which doc takes over when `id` closes (its left neighbour), or null when
+   *  it is the last one. The caller loads that doc's content BEFORE close(). */
+  nextAfterClose(id: string): string | null {
+    const idx = this.docs.findIndex((d) => d.id === id);
+    if (this.activeId !== id) return this.activeId;
+    const rest = this.docs.filter((d) => d.id !== id);
+    return rest.length ? rest[Math.max(0, idx - 1)].id : null;
+  }
+
+  /** Put a closed doc back in the tab bar. Its content never left its blob. */
+  reopen(id: string): void {
+    const entry = this.closed.find((d) => d.id === id);
+    if (!entry) return;
+    this.closed = this.closed.filter((d) => d.id !== id);
+    this.docs = [...this.docs, { id, name: this.uniqueName(entry.name) }];
+    this.activeId = id;
+    this.persist();
+  }
+
+  setShare(id: string, share: DocShare | null): void {
+    if (!this.docs.some((d) => d.id === id && (share || d.share))) return;
+    this.docs = this.docs.map((d) => {
+      if (d.id !== id) return d;
+      const { share: _was, ...rest } = d;
+      return share ? { ...rest, share } : rest;
+    });
+    this.persist();
+  }
+
+  /** Put content straight into Closed, where it can be reopened. */
+  keepCopy(name: string, content: unknown): void {
+    const id = uid();
+    void saveDocContent(id, content);
+    const kept = [{ id, name }, ...this.closed];
+    for (const old of kept.slice(CLOSED_MAX)) void saveDocContent(old.id, null);
+    this.closed = kept.slice(0, CLOSED_MAX);
     this.persist();
   }
 
@@ -139,6 +207,7 @@ class DocsStore {
       docs: $state.snapshot(this.docs),
       activeId: this.activeId,
       speechDocId: this.speechDocId,
+      closed: $state.snapshot(this.closed),
     });
   }
 }
@@ -160,10 +229,13 @@ export function setDocFlush(fn: (() => Promise<void> | void) | null): void {
   docFlush = fn;
 }
 
+/** Others with unsaved doc content (shared docs no editor is showing). */
+export const docFlushers = new Set<() => Promise<void>>();
+
 /** Persist the docked editor now; resolves once the write has actually landed. */
 export async function flushDocs(): Promise<void> {
   try {
-    await docFlush?.();
+    await Promise.all([docFlush?.(), ...[...docFlushers].map((f) => f())]);
   } catch (err) {
     console.error("flushDocs failed", err);
   }

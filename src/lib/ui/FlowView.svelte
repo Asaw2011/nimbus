@@ -17,6 +17,8 @@
   import SpeechDoc from "$lib/doc/SpeechDoc.svelte";
   import { docBridge } from "$lib/doc/docBridge.svelte";
   import { docsStore, setDocFlush } from "$lib/doc/docs.svelte";
+  import { docShare, type Offer } from "$lib/doc/share/hub.svelte";
+  import ShareButton from "$lib/doc/share/ShareButton.svelte";
   import { flushSync, tick, untrack } from "svelte";
   import type { DocNode } from "$lib/docx/parse";
   import type { Cell, Sheet } from "../model/types";
@@ -366,7 +368,8 @@
     insertAtCursor(h: string, c: string): void;
     appendNode(n: unknown): void;
     getDocJSON(): unknown;
-    setDocJSON(j: unknown): void;
+    getDocSave(): unknown;
+    getDoc(): import("prosemirror-model").Node | null;
     removeByText(t: string): void;
     appendCMNodes(nodes: unknown[]): void;
     reorderByFlow(order: Record<string, number>): void;
@@ -384,7 +387,9 @@
 
   // ── multiple speech docs (tabs) ──────────────────────────────────
   let docsReady = $state(false);
-  let activeContent = $state<unknown>(null); // initialDoc for the active instance
+  // initialDoc for the active instance. Raw: wrapping an 18 MB doc in deep reactive
+  // state made every read of it go through a proxy (~2.5 s extra to open a 2AC).
+  let activeContent = $state.raw<unknown>(null);
   let docKey = $state(0); // bumped to remount the editor for a new/switched doc
   let renamingDocId = $state<string | null>(null);
   let docStatus = $state("");
@@ -418,23 +423,31 @@
     docDirty = true;
     if (docSaveTimer) clearTimeout(docSaveTimer);
     docSaveTimer = setTimeout(() => {
-      const json = docRef?.getDocJSON();
+      // The editor has moved on to another doc: its content is not this id's.
+      // (Every swap saves the old doc itself, right before it happens.)
+      if (docsStore.activeId !== id) return;
+      const json = docRef?.getDocSave();
       // NEVER overwrite a doc with an empty editor snapshot. During a tab
       // close the editor remounts and getDocJSON() briefly returns null; a
       // save landing in that window was wiping docs to blank.
       if (json != null) {
         docDirty = false;
+        const t0 = performance.now();
         void docsStore.saveContent(id, json);
+        docSaveCost = performance.now() - t0;
       }
-    }, 350);
+    }, Math.min(2500, 350 + docSaveCost * 10));
   }
+  /** How long the last save held the window up. An 18 MB doc takes ~150 ms, so a
+   *  big one waits for a longer pause in typing (the 5 s autosave still runs). */
+  let docSaveCost = 0;
 
   /** Persist the doc currently in the editor to its blob (flush any pending).
    *  Resolves once the write has landed, so a shutdown can await it. */
   function saveCurrentDoc(): Promise<void> {
     if (docSaveTimer) { clearTimeout(docSaveTimer); docSaveTimer = null; }
     if (!docDirty || !docsStore.activeId || !docRef) return Promise.resolve();
-    const json = docRef.getDocJSON();
+    const json = docRef.getDocSave();
     if (json == null) return Promise.resolve();
     docDirty = false;
     return docsStore.saveContent(docsStore.activeId, json);
@@ -501,6 +514,7 @@
     if (id === docsStore.activeId) return;
     saveCurrentDoc();
     const content = await docsStore.loadContent(id);
+    saveCurrentDoc(); // anything typed while that loaded
     activeContent = content;
     docsStore.setActive(id);
     // No docKey bump: the editor keeps mounted and swaps to this doc's state via
@@ -516,22 +530,75 @@
     // other docs keep their in-editor undo history.
   }
 
-  async function closeDoc(id: string) {
-    if (docBridge.isPoppedOut(id)) await docBridge.dock(id); // close its window
-    // Flush the active doc AND cancel the pending debounced save first, so it
-    // can't fire against the editor mid-remount and blank a doc.
-    saveCurrentDoc();
-    const wasActive = id === docsStore.activeId;
-    docsStore.close(id);
-    if (wasActive) {
-      activeContent = await docsStore.loadContent(docsStore.activeId);
-      docKey++;
+  // ── a doc shared with your partner (doc/share) ───────────────────
+  docShare.start();
+
+  /** Open the doc your partner is sharing: into the Speech tab if that's still
+   *  empty, else a tab of its own. */
+  async function acceptDoc(o: Offer) {
+    await ensureDocOpen();
+    let id = docsStore.speechDocId ?? "";
+    const d = docsStore.docs.find((x) => x.id === id);
+    const blank = (j: unknown) => !/"(text|src)":"/.test(JSON.stringify(j ?? null));
+    const empty = !!d && !d.share && !docBridge.isPoppedOut(id) &&
+      blank(id === docsStore.activeId && docRef ? docRef.getDocJSON() : await docsStore.loadContent(id));
+    if (empty) {
+      await switchDoc(id);
+      docsStore.rename(id, o.name);
+    } else {
+      saveCurrentDoc();
+      activeContent = null;
+      id = docsStore.newDoc(o.name);
     }
+    docShare.accept(o, id);
+  }
+
+  async function closeDoc(id: string) {
+    docShare.stop(id, true);
+    if (docBridge.isPoppedOut(id)) {
+      await docBridge.dock(id); // close its window
+      docRef?.invalidateCache(id); // that window's edits are newer than our copy
+    }
+    const name = docsStore.docs.find((d) => d.id === id)?.name ?? "doc";
+    const wasActive = id === docsStore.activeId;
+    // The next doc's content is loaded BEFORE the id changes: the editor swaps
+    // the moment activeId does, and would otherwise show the closed doc's
+    // content under the neighbour's id.
+    const next = docsStore.nextAfterClose(id);
+    const content = wasActive && next ? await docsStore.loadContent(next) : null;
+    saveCurrentDoc(); // sync snapshot + cancels the pending save, right before the swap
+    if (wasActive) activeContent = content;
+    docsStore.close(id);
+    flashDocStatus(`Closed ${name}`, { label: "Undo", run: () => void reopenDoc(id) });
+  }
+
+  /** Bring a closed doc back, contents and all. */
+  async function reopenDoc(id: string) {
+    const content = await docsStore.loadContent(id);
+    saveCurrentDoc();
+    activeContent = content;
+    docsStore.reopen(id);
+    docStatus = "";
+    docStatusAction = null;
   }
 
   function renameDoc(id: string, name: string) {
     docsStore.rename(id, name);
     renamingDocId = null;
+  }
+
+  /** Read a .docx into a NEW doc tab. The file is read in a worker: a 3 MB 2AC
+   *  is ~3 s of solid work, which used to freeze the whole window. */
+  async function openDocxBytes(fileName: string, buf: ArrayBuffer) {
+    const { docxToCMDoc } = await import("$lib/docx/cmExact");
+    const content = await docxToCMDoc(buf);
+    saveCurrentDoc(); // sync snapshot, right before the swap
+    // No docKey bump: the new id swaps the editor over, so the other tabs keep
+    // their undo history and their place.
+    activeContent = content;
+    docsStore.addFromContent(fileName.replace(/\.docx$/i, ""), content);
+    docOpen = true;
+    docStatus = "";
   }
 
   /** Open a .docx at `path` into a NEW doc (shared by the button + drag-drop). */
@@ -540,15 +607,8 @@
       docStatus = "Opening…";
       const { invoke } = await import("$lib/model/ipc");
       const bytes = await invoke<number[]>("read_binary_file", { path });
-      const { fromDocx } = await import("$lib/cardmirror");
-      const doc = await fromDocx(new Uint8Array(bytes));
-      const name = (path.split(/[\\/]/).pop() ?? "Document").replace(/\.docx$/i, "");
-      saveCurrentDoc();
-      activeContent = doc.toJSON();
-      docsStore.addFromContent(name, activeContent);
-      docOpen = true;
-      docKey++;
-      docStatus = "";
+      const name = path.split(/[\\/]/).pop() ?? "Document";
+      await openDocxBytes(name, new Uint8Array(bytes).buffer as ArrayBuffer);
     } catch (err) {
       console.error("open docx failed", err);
       docStatus = "Couldn't open that .docx";
@@ -655,14 +715,7 @@
     try {
       docStatus = "Opening…";
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const { fromDocx } = await import("$lib/cardmirror");
-      const doc = await fromDocx(bytes);
-      saveCurrentDoc();
-      activeContent = doc.toJSON();
-      docsStore.addFromContent(file.name.replace(/\.docx$/i, ""), activeContent);
-      docOpen = true;
-      docKey++;
-      docStatus = "";
+      await openDocxBytes(file.name, bytes.buffer as ArrayBuffer);
     } catch (err) {
       console.error("drop docx failed", err);
       docStatus = "Couldn't open that .docx";
@@ -700,12 +753,12 @@
       const updated = docRef.insertCMAtCachedCursor(id, nodes);
       if (updated != null) {
         docsStore.saveContent(id, updated);
-      } else {
+      } else if (!docShare.append(id, nodes)) {
         const content = await docsStore.loadContent(id);
         docsStore.saveContent(id, appendCMToDocJSON(content, nodes));
         docRef.invalidateCache(id);
       }
-    } else {
+    } else if (!docShare.append(id, nodes)) {
       const content = await docsStore.loadContent(id);
       docsStore.saveContent(id, appendCMToDocJSON(content, nodes));
       // The docked editor caches each doc's state in memory; drop the speech
@@ -718,10 +771,13 @@
   }
 
   let docStatusTimer: ReturnType<typeof setTimeout> | null = null;
-  function flashDocStatus(msg: string) {
+  /** A button beside the status line ("Undo"); gone when the message is. */
+  let docStatusAction = $state<{ label: string; run: () => void } | null>(null);
+  function flashDocStatus(msg: string, action: { label: string; run: () => void } | null = null) {
     docStatus = msg;
+    docStatusAction = action;
     if (docStatusTimer) clearTimeout(docStatusTimer);
-    docStatusTimer = setTimeout(() => (docStatus = ""), 1800);
+    docStatusTimer = setTimeout(() => { docStatus = ""; docStatusAction = null; }, action ? 8000 : 1800);
   }
 
   // The docked (main) doc is always the flow-linked one, so inserts + sends
@@ -735,6 +791,9 @@
   async function popOutDoc(id: string) {
     const entry = docsStore.docs.find((d) => d.id === id);
     if (!entry) return;
+    // Its window owns the content from here on. A copy kept in this editor would
+    // win over the saved doc when its tab is next clicked, and undo those edits.
+    docRef?.invalidateCache(id);
     if (id === docsStore.activeId) {
       saveCurrentDoc();
       const other = docsStore.docs.find((d) => d.id !== id && !docBridge.isPoppedOut(d.id));
@@ -748,7 +807,8 @@
       }
       docKey++;
     }
-    await docBridge.popOut(id, entry.name);
+    await docShare.release(id);
+    await docBridge.popOut(id, entry.name, !!entry.share);
     feature("popout_doc");
   }
   function popOutActiveDoc() {
@@ -760,6 +820,8 @@
     await docBridge.dock(id);
     saveCurrentDoc();
     const c = await docsStore.loadContent(id);
+    saveCurrentDoc(); // anything typed while that loaded
+    docShare.adopt(id, c);
     docsStore.setActive(id);
     activeContent = c;
     docKey++;
@@ -2020,7 +2082,7 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="doc-pane" data-tour-panel="doc" class:drag-over={docDragOver} style={docExpanded ? "flex:1" : `width: ${docWidth}px`}
           ondragover={onDocDragOver} ondragleave={onDocDragLeave} ondrop={onDocDrop}>
-          <div class="doc-tabs">
+          <div class="doc-tabs" class:trad={settings.toolbarStyle !== "simple"} class:retro={settings.toolbarStyle === "retro"}>
             {#each docsStore.docs as d (d.id)}
               {@const out = docBridge.isPoppedOut(d.id)}
               <div class="doc-tab" class:active={d.id === docsStore.activeId && !out} class:out>
@@ -2045,6 +2107,7 @@
                     onclick={() => makeSpeechDoc(d.id)}
                   >{isSpeech ? "★" : "☆"}</button>
                   <button class="doc-tab-name" onclick={() => docTabClick(d.id)} ondblclick={() => (renamingDocId = d.id)} title={out ? "Open in its own window" : "Double-click to rename"}>{d.name}</button>
+                  {#if d.share}<span class="doc-tab-shared" title="Shared with your partner"><Icon name="users" /></span>{/if}
                   {#if out}
                     <button class="doc-tab-icon" title="Dock back" onclick={() => dockDoc(d.id)}>⤓</button>
                   {:else}
@@ -2056,7 +2119,20 @@
             {/each}
             <button class="doc-tab-add" onclick={newDoc} title="New doc">＋</button>
             <button class="doc-tab-open" onclick={openDocx} title="Open .docx"><Icon name="folder-open" /> Open</button>
-            {#if docStatus}<span class="doc-tab-status">{docStatus}</span>{/if}
+            <ShareButton docId={docsStore.activeId} name={docsStore.docs.find((d) => d.id === docsStore.activeId)?.name ?? "Speech"} getDoc={() => docRef?.getDoc() ?? null} />
+            {#if docsStore.closed.length}
+              <select
+                class="doc-tab-reopen"
+                title="Reopen a closed doc"
+                aria-label="Reopen a closed doc"
+                value=""
+                onchange={(e) => { const id = e.currentTarget.value; e.currentTarget.value = ""; if (id) void reopenDoc(id); }}
+              >
+                <option value="" disabled>Closed</option>
+                {#each docsStore.closed as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+              </select>
+            {/if}
+            {#if docStatus}<span class="doc-tab-status">{docStatus}{#if docStatusAction}<button class="doc-tab-undo" onclick={docStatusAction.run}>{docStatusAction.label}</button>{/if}</span>{/if}
           </div>
           <div class="doc-editor-wrap">
             {#if docsReady}
@@ -2181,6 +2257,20 @@
       <button class="join-toast" onclick={() => (showPartner = true)}>
         <strong>{session.pending.email}</strong> wants to join your flow - review
       </button>
+    {/if}
+    {#if docShare.offers.length || docShare.notice}
+      <div class="doc-offers" class:raised={!!session.pending && !showPartner}>
+        {#each docShare.offers as o (o.sh)}
+          <div class="doc-offer" role="alert">
+            <span><strong>{o.who}</strong> {o.tooNew ? "is sharing a doc, but it needs a newer Nimbus. Update to open it." : "wants to share a doc with you:"} {#if !o.tooNew}<strong>{o.name}</strong>{/if}</span>
+            <span class="doc-offer-btns">
+              {#if !o.tooNew}<button class="yes" onclick={() => void acceptDoc(o)}>Open it</button>{/if}
+              <button onclick={() => docShare.decline(o)}>Not now</button>
+            </span>
+          </div>
+        {/each}
+        {#if docShare.notice}<div class="doc-offer">{docShare.notice}</div>{/if}
+      </div>
     {/if}
 
     {#if sendFlash}
@@ -2455,6 +2545,42 @@
   @media (prefers-reduced-motion: reduce) {
     .icon-btn.lagging { animation: none; }
   }
+  .doc-offers {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 71;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(330px, calc(100vw - 32px));
+  }
+  .doc-offers.raised { bottom: 72px; }
+  .doc-offer {
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+    overflow-wrap: anywhere;
+  }
+  .doc-offer-btns { display: flex; gap: 8px; margin-top: 8px; }
+  .doc-offer-btns button {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 12px;
+    cursor: pointer;
+  }
+  .doc-offer-btns button:hover { border-color: var(--accent); }
+  .doc-offer-btns .yes { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   .join-toast {
     position: fixed;
     right: 16px;
@@ -2569,28 +2695,34 @@
     pointer-events: none;
   }
   /* Doc tabs (multiple speech docs) */
+  /* Real tabs: the open doc's tab joins the toolbar under it. */
   .doc-tabs {
     display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 4px 6px;
-    background: var(--panel);
+    align-items: flex-end;
+    flex-wrap: wrap; /* never scrolls: a long row of docs takes a second line */
+    gap: 3px 2px;
+    padding: 5px 6px 0;
+    background: color-mix(in srgb, var(--panel) 55%, var(--bg));
     border-bottom: 1px solid var(--border);
     border-left: 1px solid var(--border);
-    overflow-x: auto;
     flex-shrink: 0;
   }
   .doc-tab {
     display: flex;
     align-items: center;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 7px 7px 0 0;
+    background: transparent;
     overflow: hidden;
     flex-shrink: 0;
     max-width: 180px;
+    margin-bottom: -1px;
+    padding-bottom: 1px;
   }
-  .doc-tab.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  .doc-tab:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+  .doc-tab.active { border-color: var(--border); background: var(--panel); }
+  .doc-tabs > :not(.doc-tab) { align-self: center; margin-bottom: 4px; }
   .doc-tab-star {
     background: none;
     border: none;
@@ -2637,6 +2769,7 @@
     cursor: pointer;
   }
   .doc-tab-icon:hover { color: var(--accent); }
+  .doc-tab-shared { color: var(--accent); font-size: 11px; line-height: 1; padding-right: 3px; flex-shrink: 0; }
   .doc-tab.out { opacity: 0.7; border-style: dashed; }
   .doc-tab.out .doc-tab-name { font-style: italic; }
   .doc-tab-rename {
@@ -2650,8 +2783,8 @@
     max-width: 160px;
   }
   .doc-tab-add, .doc-tab-open {
-    background: var(--bg);
-    border: 1px solid var(--border);
+    background: none;
+    border: 1px solid transparent;
     border-radius: 6px;
     color: var(--text);
     font-size: 12px;
@@ -2660,8 +2793,30 @@
     flex-shrink: 0;
     font-family: inherit;
   }
-  .doc-tab-add:hover, .doc-tab-open:hover { border-color: var(--accent); }
-  .doc-tab-status { font-size: 11px; color: var(--text-dim); margin-left: 4px; white-space: nowrap; }
+  .doc-tab-add:hover, .doc-tab-open:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .doc-tab-status { font-size: 11px; color: var(--text-dim); margin-left: 4px; }
+  .doc-tab-undo {
+    margin-left: 6px;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .doc-tab-reopen {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 3px 2px 3px 6px;
+    width: 72px;
+    cursor: pointer;
+  }
+  .doc-tab-reopen:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
   .doc-editor-wrap { flex: 1; min-height: 0; display: flex; }
   .doc-editor-wrap > :global(.speech-doc) { flex: 1; min-width: 0; }
   /* Excel-style sheet tab strip: flat joined tabs with dividers */

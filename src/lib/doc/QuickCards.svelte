@@ -5,10 +5,13 @@
   let {
     oncapture,
     oninsert,
+    oncopy,
     onclose,
   }: {
     oncapture: () => { contentJson: unknown; name: string; preview: string; flow?: QuickCardFlow } | null;
     oninsert: (json: unknown) => void;
+    /** Put it on the clipboard; true if that worked. */
+    oncopy: (json: unknown) => Promise<boolean>;
     onclose: () => void;
   } = $props();
 
@@ -46,12 +49,18 @@
     oninsert(c.contentJson);
     onclose();
   }
+  /** The card whose Copy button was just used, and how that went. */
+  let copied = $state<{ id: string; ok: boolean } | null>(null);
+  async function copy(c: QuickCard) {
+    copied = { id: c.id, ok: await oncopy($state.snapshot(c.contentJson)) };
+    setTimeout(() => { if (copied?.id === c.id) copied = null; }, 1500);
+  }
   function onkey(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
       if (draft) draft = null;
       else onclose();
-    } else if (e.key === "Enter" && !draft && results.length) {
+    } else if (e.key === "Enter" && !draft && results.length && !(e.target as HTMLElement).closest("button")) {
       e.preventDefault();
       insert(results[0]);
     }
@@ -96,12 +105,13 @@
             </span>
             <span class="qc-prev">{c.preview.slice(0, 90)}</span>
           </button>
+          <button class="qc-copy" onclick={() => copy(c)} title="Copy to the clipboard with its formatting">{copied?.id === c.id ? (copied.ok ? "Copied ✓" : "Couldn't copy") : "Copy"}</button>
           <button class="qc-del" onclick={() => quickCards.remove(c.id)} title="Delete" aria-label="Delete">×</button>
         </div>
       {/each}
     {/if}
   </div>
-  <div class="qc-hint">↵ insert top result · esc close</div>
+  <div class="qc-hint">click to insert at the cursor · ↵ insert top result · esc close</div>
 </div>
 
 <style>
@@ -222,6 +232,19 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .qc-copy {
+    align-self: center;
+    flex-shrink: 0;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 11px;
+    font-family: inherit;
+    padding: 3px 9px;
+    cursor: pointer;
+  }
+  .qc-copy:hover { border-color: var(--accent); }
   .qc-del {
     background: none;
     border: none;

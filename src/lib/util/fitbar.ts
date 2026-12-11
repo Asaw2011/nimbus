@@ -41,3 +41,32 @@ export function fitSteps(wrap: HTMLElement, bar: HTMLElement, steps: number): nu
   setStep(wrap, n, steps);
   return n;
 }
+
+/** How many rows the buttons of `bar` sit on right now. `bar` holds groups and
+ *  the groups hold the buttons; a group may wrap inside itself, so the buttons
+ *  are what count. One that starts below everything in the current row begins
+ *  the next. */
+export function rowCount(bar: HTMLElement): number {
+  const items = ([...bar.querySelectorAll(":scope > .tb-group > *")] as HTMLElement[]).filter((k) => k.offsetHeight);
+  items.sort((a, b) => a.offsetTop - b.offsetTop);
+  let rows = 0;
+  let bottom = -Infinity;
+  for (const el of items) {
+    const end = el.offsetTop + el.offsetHeight;
+    if (el.offsetTop >= bottom) { rows++; bottom = end; }
+    else bottom = Math.max(bottom, end);
+  }
+  return rows;
+}
+
+/** fitSteps for a bar allowed more than one row: the first step that gets it
+ *  onto `rows` or fewer, with every item inside the bar's width. */
+export function fitRows(wrap: HTMLElement, bar: HTMLElement, steps: number, rows: number): number {
+  let n = 0;
+  for (; n < steps; n++) {
+    setStep(wrap, n, steps);
+    if (rowCount(bar) <= rows && bar.scrollWidth <= bar.clientWidth) break;
+  }
+  setStep(wrap, n, steps);
+  return n;
+}

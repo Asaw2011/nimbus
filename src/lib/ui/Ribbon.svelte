@@ -451,8 +451,11 @@
   .ribbon.compact .ribbon-buttons { gap: 2px; }
   .ribbon.compact .rgroup { gap: 2px; }
   .ribbon.compact .toolbar-sep { margin: 0 2px; }
-  .ribbon.compact .zoom-ctl,
+  .ribbon.compact .zoom-btn,
   .ribbon.compact .stepper { display: none; }
+  /* The zoom number never goes away: it only loses its − and + and slims down.
+     (Click it to reset; the keys and pinch still zoom.) */
+  .ribbon.compact .zoom-ctl .zoom-pct { min-width: 0; padding: 0 5px; font-size: 11px; }
 
   /* The text-size stepper and the zoom control are both pills: one bordered box
      with seamless −/value/+ inside, so they match each other and sit the same
@@ -654,7 +657,8 @@
   .s2 .ribbon .rb, .s2 .ribbon.compact .rb { min-width: 26px; padding: 0 5px; font-size: 12px; }
   .s2 .ribbon .toolbar-sep, .s2 .ribbon.compact .toolbar-sep { display: none; }
 
-  .s3 .ribbon .stepper, .s3 .ribbon .zoom-ctl { display: none; }
+  .s3 .ribbon .stepper, .s3 .ribbon .zoom-btn { display: none; }
+  .s3 .ribbon .zoom-ctl .zoom-pct { min-width: 0; padding: 0 4px; font-size: 11px; }
 
   .s4 .ribbon, .s4 .ribbon.compact { --rb-h: 25px; }
   .s4 .ribbon .rb, .s4 .ribbon.compact .rb { min-width: 22px; padding: 0 4px; font-size: 11px; }
@@ -664,6 +668,7 @@
 
   .s5 .ribbon, .s5 .ribbon.compact { --rb-h: 23px; }
   .s5 .ribbon .rb, .s5 .ribbon.compact .rb { min-width: 20px; padding: 0 3px; font-size: 10px; border-radius: 4px; }
+  .s5 .ribbon .zoom-ctl .zoom-pct { padding: 0 2px; font-size: 10px; }
 
   /* Two rows: buttons start from the left, clocks level with the first row. */
   .two-rows .ribbon { align-items: flex-start; }

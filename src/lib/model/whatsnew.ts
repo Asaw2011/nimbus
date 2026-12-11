@@ -24,6 +24,29 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.6",
+    headline: "A much better speech doc, and you can share it with your partner",
+    items: [
+      "In a partner flow, Share (next to Open in the doc tabs) sends the doc you're in to your partner. Once they open it you're both in the same doc: every edit shows on both screens right away, and you can see where their cursor is. Stop ends it, and you each keep your copy. Your partner needs 1.8.6 too.",
+      "The toolbar is two rows instead of five, the less used buttons are in the ⋯ menu, and the doc matches your toolbar style (Simple, Traditional or Retro). Your cards look exactly as before.",
+      "Verbatim keys: F4-F7 for Pocket, Hat, Block and Tag, F8 Cite, F9 Underline, F10 Emphasis, F11 Highlight, F12 Clear. Ctrl+8 shrinks unread text, Page Up and Page Down jump between headings, Ctrl+Alt+Up/Down moves a card. Your old keys still work.",
+      "The outline is its own panel: P/H/B/A as one group (each doc remembers which you picked), a search button that filters the headings, and the heading you're in highlighted. Clicking a heading leaves a little room above it.",
+      "Drag a heading in the outline to move it in the doc, with everything under it. Hold Ctrl as you let go to copy it instead. Esc cancels, Ctrl+Z undoes.",
+      "Big files stay smooth: find is instant (it used to freeze Nimbus for seconds on a huge 2AC file; past 10,000 matches the count shows 10,000+), read mode turns on instantly and marking your place no longer stalls, switching back to a doc you just had open is instant, and saving no longer hitches when you pause typing. Spellcheck now only checks the card you are typing in, so it no longer works through the whole file.",
+      "Right-click a heading in the outline to copy, cut, duplicate or delete it with everything under it, select it in the doc, or number its cards. Ctrl-click or Shift-click to pick several headings, then drag or right-click them together.",
+      "Drag cards on the page too: hover a card or heading and grab the dotted grip at its left. Ctrl as you let go copies; Esc cancels.",
+      "Ctrl+Shift+S saves the doc to Word three ways, like CardMirror: As-Is (everything), Send Doc (without your analytics), or Marked Doc (only the cards you marked in read mode). Export and Send still work too.",
+      "A tidier toolbar: it stays on one row whenever it can (the color strip, the words on Maximize / Pop out and Export step aside into menus first), and on two rows it no longer leaves a gap in the middle.",
+      "Find and Replace (Ctrl+H), with match case, whole words and only-in-the-selection. Replace All is one undo. While you search, the outline shows how many matches sit under each heading.",
+      "From CardMirror: Condense card (F3, one paragraph with small ¶ marks where the breaks were) and Uncondense, Copy previous cite (Alt+F8), card numbering (1., 2. and a), b), kept when you export), Copy as reference (select lines of a card to copy them small and gray under <<CITE FOR REFERENCE>>), and Remove links. All in the ⋯ menu.",
+      "Read mode (Alt+R) locks the doc so you can't change a card mid-speech. Space marks where you stopped, with the time. The bottom of the doc shows how long the card you're on takes to read.",
+      "Quick cards keep the first heading's formatting when you insert them, and have a Copy button.",
+      "Closing a doc or clearing it can be undone, and each doc remembers where you were.",
+      "Fixed some text going missing from certain Word files, and exports Word couldn't open when a picture caption had quotes in it.",
+      "The zoom number stays on screen with the doc open or the toolbar compact.",
+    ],
+  },
+  {
     version: "1.8.5",
     headline: "Trackpad zoom and layout fixes",
     items: [

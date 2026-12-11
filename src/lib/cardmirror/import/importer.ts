@@ -653,6 +653,20 @@ function collectInlines(node: XmlNode, ctx: ImportContext, out: PMNode[]): void 
   } else if ('w:del' in node || 'w:moveFrom' in node) {
     // Intentionally no-op: deletion / move-source content is dropped.
   }
+  // Transparent inline wrappers whose text used to be dropped: smart tags,
+  // inline content controls (citation managers, templates), custom XML, and
+  // simple fields (the <w:r> children ARE the field's cached result).
+  // (CardMirror 1.18.2.)
+  else if ('w:smartTag' in node) {
+    for (const c of childrenOf(node, 'w:smartTag')) collectInlines(c, ctx, out);
+  } else if ('w:customXml' in node) {
+    for (const c of childrenOf(node, 'w:customXml')) collectInlines(c, ctx, out);
+  } else if ('w:fldSimple' in node) {
+    for (const c of childrenOf(node, 'w:fldSimple')) collectInlines(c, ctx, out);
+  } else if ('w:sdt' in node) {
+    const content = findChild(childrenOf(node, 'w:sdt'), 'w:sdtContent');
+    if (content) for (const c of childrenOf(content, 'w:sdtContent')) collectInlines(c, ctx, out);
+  }
   // Comment range brackets. These live as siblings of `<w:r>` at
   // the paragraph level (and can span paragraphs - the stack on
   // ImportContext is doc-wide so cross-paragraph ranges work).
@@ -772,6 +786,20 @@ function parseRun(rNode: XmlNode, ctx: ImportContext, out: PMNode[]): void {
     // newline (no hard-page-break support).
     else if ('w:br' in c) {
       try { out.push(schema.text('\n', currentMarks())); } catch (_) { /* */ }
+    }
+    // <w:cr/>: a carriage return - same treatment as a line break.
+    else if ('w:cr' in c) {
+      try { out.push(schema.text('\n', currentMarks())); } catch (_) { /* */ }
+    }
+    // <w:sym w:char="F0B7"/>: a symbol-font glyph. F000-F0FF is the font's own
+    // byte, so the low byte is the nearest plain character; anything else is a
+    // real code point. (CardMirror 1.18.2.)
+    else if ('w:sym' in c) {
+      const code = parseInt(attrsOf(c)['w:char'] ?? '', 16);
+      const cp = code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code;
+      if (Number.isFinite(cp) && cp >= 0x20) {
+        try { out.push(schema.text(String.fromCodePoint(cp), currentMarks())); } catch (_) { /* */ }
+      }
     }
     // Word-internal hyphen elements: non-breaking hyphen and soft
     // (optional/discretionary) hyphen. Round-trip as the corresponding

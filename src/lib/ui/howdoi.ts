@@ -227,8 +227,8 @@ export const HOWTOS: HowTo[] = [
   {
     id: "speechdoc", popular: true,
     title: "Open the speech doc",
-    words: "speech doc document write speech cardmirror word cards highlight",
-    body: "A full CardMirror speech doc lives beside your flow - highlight, underline, emphasis, read mode, and .docx in and out. You build your speech in it straight from the flow.",
+    words: "speech doc document write speech cardmirror word cards highlight read mode verbatim f keys shrink marked",
+    body: "A full CardMirror speech doc lives beside your flow - highlight, underline, emphasis, read mode, and .docx in and out. The F-keys work like Verbatim (F4 Pocket to F12 Clear), and Alt+R is read mode: only what you say, with the doc locked. You build your speech in it straight from the flow.",
     keys: ["toggleDoc"],
     run: "doc", runLabel: "Open the speech doc",
     manual: "doc",
@@ -333,6 +333,18 @@ export const HOWTOS: HowTo[] = [
       "The first clicks Accept.",
     ],
     run: "partner", runLabel: "Open Partner",
+    manual: "partner",
+  },
+  {
+    id: "sharedoc",
+    title: "Share a speech doc with my partner",
+    words: "share speech doc partner live together google doc same doc collaborate edit both cardmirror",
+    body: "In a partner flow, both of you can work in one speech doc at the same time. Every edit shows on both screens right away.",
+    steps: [
+      "Connect with your partner (Partner in the top bar).",
+      "Open the speech doc and click Share in its tab row.",
+      "Your partner clicks Open it. Stop ends it, and you each keep a copy.",
+    ],
     manual: "partner",
   },
   {

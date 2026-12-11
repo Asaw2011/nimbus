@@ -355,11 +355,11 @@
     min-height: calc(var(--rb-size) + 8px);
   }
   .ribbon.compact .rb { padding: 0 2px; }
-  /* The two multi-part readouts (text size −13+, zoom −70%+) are ~150px of the
-     bar between them, which is the difference between "narrower" and "about
-     half". Compact is the space-saving mode, so they go here too, not only at
-     narrow widths. Zoom keeps its keybinds and pinch; text size is in Settings. */
-  .ribbon.compact .zoom-ctl,
+  /* Compact is the space-saving mode, so the text-size stepper goes (it is in
+     Settings) and zoom drops its − and +. The zoom NUMBER always stays, only
+     smaller: click it to reset, and the keys and pinch still zoom. */
+  .ribbon.compact .zoom-ctl .zoom-pct { min-width: 0; padding: 0 3px; font-size: 11px; }
+  .ribbon.compact .zoom-btn,
   .ribbon.compact .stepper,
   .ribbon.compact .text-group { display: none; }
   /* Every labeled button carries a full-text .lbl and a single-glyph .ico.
@@ -616,12 +616,13 @@
   /* step 2 (was a fixed 1020px breakpoint) */
   .ribbon-wrap.s2 .ribbon, .ribbon-wrap.s2 .ribbon.compact { --rb-size: 27px; --rb-font: 14px; }
   .ribbon-wrap.s2 .ribbon .group, .ribbon-wrap.s2 .ribbon.compact .group { padding: 0 2px; }
-  /* The two multi-part readouts go here rather than later: together they are
-     ~150px, which buys several steps' worth of room in one move, and both have
-     another way in (zoom keybinds and pinch; text size in Settings). */
+  /* The stepper and zoom's − and + go here rather than later: together they buy
+     several steps' worth of room in one move, and both have another way in
+     (zoom keybinds and pinch; text size in Settings). The zoom number stays. */
   /* step 3 (was a fixed 900px breakpoint) */
   .ribbon-wrap.s3 .ribbon, .ribbon-wrap.s3 .ribbon.compact { --rb-size: 25px; --rb-font: 13px; }
-  .ribbon-wrap.s3 .ribbon .zoom-ctl, .ribbon-wrap.s3 .ribbon .stepper, .ribbon-wrap.s3 .ribbon .text-group { display: none; }
+  .ribbon-wrap.s3 .ribbon .zoom-btn, .ribbon-wrap.s3 .ribbon .stepper, .ribbon-wrap.s3 .ribbon .text-group { display: none; }
+  .ribbon-wrap.s3 .ribbon .zoom-ctl .zoom-pct { min-width: 0; padding: 0 2px; font-size: 11px; }
   /* step 4 (was a fixed 720px breakpoint) */
   .ribbon-wrap.s4 .ribbon, .ribbon-wrap.s4 .ribbon.compact { --rb-size: 22px; --rb-font: 12px; padding: 0 2px; }
   .ribbon-wrap.s4 .ribbon .group, .ribbon-wrap.s4 .ribbon.compact .group { padding: 0 1px; }
@@ -629,13 +630,6 @@
   .ribbon-wrap.s4 .ribbon .prep-time, .ribbon-wrap.s4 .ribbon.compact .prep-time { min-width: 26px; }
   .ribbon-wrap.s4 .ribbon .prep, .ribbon-wrap.s4 .ribbon.compact .prep { padding: 0 1px 0 3px; }
   .ribbon-wrap.s4 .ribbon .prep-group, .ribbon-wrap.s4 .ribbon.compact .prep-group { padding-left: 3px; gap: 2px; }
-  /* Measured: 24 buttons plus two clocks need ~794px here, and a 1366 laptop's
-     splitscreen half is 683. The two multi-part READOUTS are what gets cut -
-     together they are ~150px, and both have another way in: zoom has its
-     keybinds and pinch-zoom, text size is in Settings. Cutting actual debate
-     actions instead would be the wrong trade. */
-  .ribbon-wrap.s4 .ribbon .zoom-ctl,
-  .ribbon-wrap.s4 .ribbon .stepper { display: none; }
   /* A 1280 laptop's splitscreen half is 640, which the step above only just
      clears. One more notch keeps real headroom there. */
   /* step 5 (was a fixed 660px breakpoint) */
@@ -646,6 +640,11 @@
      handing someone a scrollbar the moment they open a speech doc. */
   /* step 6 (was a fixed 560px breakpoint) */
   .ribbon-wrap.s6 .ribbon, .ribbon-wrap.s6 .ribbon.compact { --rb-size: 17px; --rb-font: 9.5px; }
+  .ribbon-wrap.s6 .ribbon .zoom-ctl { margin-left: 0; }
+  .ribbon-wrap.s6 .ribbon .ribbon-spacer { min-width: 0; }
+  .ribbon-wrap.s6 .ribbon .density-toggle { margin-left: 0; padding: 0 2px; }
+  .ribbon-wrap.s6 .ribbon.retro .prep-time { padding: 0 1px; }
+  .ribbon-wrap.s6 .ribbon .zoom-ctl .zoom-pct { padding: 0 1px; font-size: 10px; }
   .ribbon-wrap.s6 .ribbon .group, .ribbon-wrap.s6 .ribbon.compact .group { border-right: none; flex-wrap: wrap; }
   .ribbon-wrap.s6 .ribbon .prep-time, .ribbon-wrap.s6 .ribbon.compact .prep-time { min-width: 21px; font-size: 9.5px; }
   .ribbon-wrap.s6 .ribbon .prep, .ribbon-wrap.s6 .ribbon.compact .prep { padding: 0 0 0 2px; }

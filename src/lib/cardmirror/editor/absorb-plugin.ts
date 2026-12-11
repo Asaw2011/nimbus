@@ -45,6 +45,9 @@ const ABSORBING_TYPES = new Set(['card', 'analytic_unit']);
 export const absorbPlugin: Plugin = new Plugin({
   appendTransaction(transactions, _oldState, newState) {
     if (!transactions.some((t) => t.docChanged)) return null;
+    // Nimbus, shared docs: the other side's edits. The owner tidies and sends the
+    // result; tidying here as well would put the same paragraph in twice.
+    if (transactions.some((t) => t.getMeta('shareRemote') === 'guest')) return null;
     const regions = findAbsorbRegions(newState.doc);
     if (regions.length === 0) return null;
     const tr = newState.tr;

@@ -100,6 +100,35 @@
   border-left-color: var(--pmd-c-card-hover);
 }
 
+/* ── Off-screen cards ──────────────────────────────────────────────
+ * `content-visibility: auto` skips drawing and measuring cards that aren't near
+ * the screen. Without it every keystroke re-measured the whole document: a 3 MB
+ * 2AC file took ~2.7 s to lay out and ~100 ms a key; with it, ~50 ms and ~6 ms.
+ * CardMirror and Falcon both do this; our older copy of the styles had lost it.
+ *
+ * A skipped card is a placeholder of the height below until first drawn, then of
+ * its last real height (`auto`). So scroll positions are estimates: jump to a
+ * card with goToPlace() in SpeechDoc.svelte, never with a pixel offset.
+ *
+ * Containment also stops a card's first and last margins from merging with its
+ * neighbours', which would open the doc up by a few px per card. The card takes
+ * those margins over, so the spacing is exactly what it was. */
+.pmd-document .ProseMirror > .pmd-card,
+.pmd-document .ProseMirror > .pmd-analytic-unit,
+.pmd-document .ProseMirror > .pmd-pocket,
+.pmd-document .ProseMirror > .pmd-hat,
+.pmd-document .ProseMirror > .pmd-block {
+  contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 40px;
+}
+.pmd-document .ProseMirror > .pmd-card { contain-intrinsic-height: auto 400px; margin-top: 0.7rem; }
+.pmd-document .ProseMirror > .pmd-analytic-unit { margin-top: 0.5rem; }
+.pmd-document .ProseMirror > .pmd-card > :first-child,
+.pmd-document .ProseMirror > .pmd-analytic-unit > :first-child { margin-top: 0; }
+.pmd-document .ProseMirror > .pmd-card > :last-child,
+.pmd-document .ProseMirror > .pmd-analytic-unit > :last-child { margin-bottom: 0; }
+
 /* ── Card body (evidence) ──────────────────────────────────────── */
 .pmd-document .pmd-card-body {
   font-size: 11pt;

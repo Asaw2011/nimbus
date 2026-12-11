@@ -8,6 +8,8 @@
   import { settings } from "$lib/model/settings.svelte";
   import { combosLabel } from "$lib/model/keymap";
   import { loadDocContent, saveDocContent } from "./docBridge.svelte";
+  import { docShare } from "./share/hub.svelte";
+  import ShareButton from "./share/ShareButton.svelte";
 
   const docId =
     typeof location !== "undefined"
@@ -20,11 +22,13 @@
 
   let docRef = $state<{
     getDocJSON(): unknown;
+    getDocSave(): unknown;
+    getDoc(): import("prosemirror-model").Node | null;
     appendNode(n: unknown): void;
     appendCMNodes(nodes: unknown[]): void;
     insertCMAtCursor(nodes: unknown[]): void;
   } | null>(null);
-  let initial = $state<unknown>(null);
+  let initial = $state.raw<unknown>(null); // never edited in place; a proxy makes big docs slow
   let ready = $state(false);
   let showSearch = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -32,6 +36,7 @@
 
   onMount(async () => {
     initial = await loadDocContent(docId);
+    await docShare.startWindow(docId, docName, initial, new URLSearchParams(location.search).has("shared"));
     ready = true;
     window.addEventListener("beforeunload", flush);
     window.addEventListener("pagehide", flush);
@@ -52,7 +57,7 @@
     // Never persist a null editor snapshot over real content (mirrors the main
     // window's guard) - a mid-teardown flush was blanking the doc.
     if (docRef) {
-      const json = docRef.getDocJSON();
+      const json = docRef.getDocSave();
       if (json != null) saveDocContent(docId, json);
     }
   }
@@ -60,7 +65,7 @@
     // Serialize once when the debounce fires, not per keystroke.
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      const json = docRef?.getDocJSON();
+      const json = docRef?.getDocSave();
       if (json != null) saveDocContent(docId, json);
     }, 250);
   }
@@ -73,6 +78,7 @@
   }
 
   async function dockBack() {
+    await docShare.endWindow();
     flush();
     // The doc's last save must leave before this window does (ipc.ts).
     try {
@@ -102,16 +108,18 @@
 <svelte:window onkeydown={onkeydown} />
 
 <div class="doc-window">
-  <div class="window-bar">
-    <span class="title">Speech doc</span>
+  <div class="window-bar" class:retro={settings.toolbarStyle === "retro"}>
+    <span class="title">{docName || "Speech doc"}</span>
     <div class="bar-actions">
+      {#if docShare.notice}<span class="notice">{docShare.notice}</span>{/if}
+      <ShareButton {docId} name={docName || "Speech"} getDoc={() => docRef?.getDoc() ?? null} />
       <button class="search-btn" onclick={() => (showSearch = true)}>Find cards ({combosLabel(settings.keymap.openDocSearch, settings.isMac)})</button>
       <button class="dock-btn" onclick={dockBack}>⤓ Dock</button>
     </div>
   </div>
   {#if ready}
     <div class="window-body">
-      <SpeechDoc bind:this={docRef} initialDoc={initial} {docName} onchange={onDocChange} poppedOut onpopout={dockBack} onTilde={sendToSpeech} onTildeCursor={sendToSpeechCursor} />
+      <SpeechDoc bind:this={docRef} initialDoc={initial} {docId} {docName} onchange={onDocChange} poppedOut onTilde={sendToSpeech} onTildeCursor={sendToSpeechCursor} />
     </div>
   {/if}
 
@@ -141,8 +149,9 @@
     background: var(--panel);
     flex-shrink: 0;
   }
-  .title { font-weight: 600; font-size: 13px; }
-  .bar-actions { display: flex; gap: 8px; align-items: center; }
+  .title { font-weight: 600; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; align-items: center; }
+  .notice { font-size: 12px; color: var(--text-dim); }
   .search-btn {
     background: var(--panel);
     border: 1px solid var(--border);

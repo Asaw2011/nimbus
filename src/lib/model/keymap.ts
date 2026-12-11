@@ -68,7 +68,21 @@ export type ActionId =
   | "docBold"
   | "docItalic"
   | "docFind"
+  | "docReplace"
+  | "docCondense"
+  | "docUncondense"
+  | "docPrevCite"
+  | "docSaveAs"
   | "docQuickCards"
+  | "docHighlight"
+  | "docShrink"
+  | "docRegrow"
+  | "docPrevHeading"
+  | "docNextHeading"
+  | "docMoveUp"
+  | "docMoveDown"
+  | "docReadMode"
+  | "docMarker"
   | "sendToSpeechCursor"
   | "sendLineToFlow";
 
@@ -130,7 +144,21 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   docBold: "Bold",
   docItalic: "Italic",
   docFind: "Find",
+  docReplace: "Find and replace",
+  docCondense: "Condense card",
+  docUncondense: "Uncondense card",
+  docPrevCite: "Copy previous cite",
+  docSaveAs: "Save as (with or without analytics)",
   docQuickCards: "Quick cards",
+  docHighlight: "Highlight",
+  docShrink: "Shrink card",
+  docRegrow: "Card back to full size",
+  docPrevHeading: "Previous heading",
+  docNextHeading: "Next heading",
+  docMoveUp: "Move card up",
+  docMoveDown: "Move card down",
+  docReadMode: "Read mode",
+  docMarker: "Mark where you stopped",
   sendToSpeechCursor: "Send to speech doc at cursor",
   sendLineToFlow: "Send tag to flow",
 };
@@ -219,28 +247,66 @@ export const DEFAULT_KEYMAP: Record<ActionId, Combo[]> = {
   answerGroup: [{ key: "}", alt: true, shift: true }],
   answerUngroup: [{ key: "{", alt: true, shift: true }],
   // Speech-doc styles/marks (match the CardMirror personal binds shown on the
-  // toolbar). These only fire while the doc editor has focus.
+  // toolbar), plus the F-keys Verbatim, CardMirror and Falcon all share. These
+  // only fire while the doc editor has focus.
   docBody: [{ key: "0", mod: true }],
-  docPocket: [{ key: "1", mod: true }],
-  docHat: [{ key: "2", mod: true }],
-  docBlock: [{ key: "3", mod: true }],
-  docTag: [{ key: "4", mod: true }],
-  docAnalytic: [{ key: "5", mod: true }],
-  docUndertag: [{ key: "6", mod: true }],
-  docCite: [{ key: "9", mod: true }],
-  docEmphasis: [{ key: "arrowdown", mod: true }],
-  docUnderline: [{ key: "arrowup", mod: true }],
-  docClearFormat: [{ key: "arrowleft", mod: true }],
+  docPocket: [{ key: "1", mod: true }, { key: "f4" }],
+  docHat: [{ key: "2", mod: true }, { key: "f5" }],
+  docBlock: [{ key: "3", mod: true }, { key: "f6" }],
+  docTag: [{ key: "4", mod: true }, { key: "f7" }],
+  docAnalytic: [{ key: "5", mod: true }, { key: "f7", mod: true }],
+  docUndertag: [{ key: "6", mod: true }, { key: "f8", mod: true }],
+  docCite: [{ key: "9", mod: true }, { key: "f8" }],
+  docEmphasis: [{ key: "arrowdown", mod: true }, { key: "f10" }],
+  docUnderline: [{ key: "arrowup", mod: true }, { key: "f9" }],
+  docClearFormat: [{ key: "arrowleft", mod: true }, { key: "f12" }],
   docBold: [{ key: "b", mod: true }],
   docItalic: [{ key: "i", mod: true }],
   docFind: [{ key: "f", mod: true }],
+  docReplace: [{ key: "h", mod: true }],
+  // CardMirror / Verbatim keys.
+  docCondense: [{ key: "f3" }],
+  docUncondense: [{ key: "f3", mod: true, alt: true, shift: true }],
+  docPrevCite: [{ key: "f8", alt: true }],
+  // Same as CardMirror. The flow's "star" uses it too; each only hears its own.
+  docSaveAs: [{ key: "s", mod: true, shift: true }],
   docQuickCards: [{ key: "'", mod: true }],
+  docHighlight: [{ key: "f11" }],
+  docShrink: [{ key: "8", mod: true }],
+  docRegrow: [{ key: "*", mod: true, shift: true }], // Shift+8 reports "*"
+  // Shared with the flow's jump-rows pair, like the Ctrl+up/down one: each
+  // surface only hears its own.
+  docPrevHeading: [{ key: "pageup" }],
+  docNextHeading: [{ key: "pagedown" }],
+  docMoveUp: [{ key: "arrowup", mod: true, alt: true }],
+  docMoveDown: [{ key: "arrowdown", mod: true, alt: true }],
+  docReadMode: [{ key: "r", alt: true }],
+  docMarker: [{ key: "d", mod: true, shift: true }],
   sendToSpeechCursor: [{ key: "`", mod: true }],
   // Doc → flow, like Ebb: click a tag in their doc, press it, the tag lands in
   // the flow cell you had selected and the flow steps down a row. Alt+Z is
   // what the teammate who asked for it suggested; free everywhere.
   sendLineToFlow: [{ key: "z", alt: true }],
 };
+
+/** Actions that gained an F-key in 1.8.6. Saved settings hold a copy of every
+ *  bind, so a new default never reaches them on its own - see addDocFKeys. */
+const DOC_F_KEYS: ActionId[] = [
+  "docPocket", "docHat", "docBlock", "docTag", "docAnalytic", "docUndertag",
+  "docCite", "docEmphasis", "docUnderline", "docClearFormat",
+];
+
+/** Add the F-keys beside someone's own binds, once. Leaves an action alone if
+ *  they cleared it, and skips a key they already use for something else. */
+export function addDocFKeys(map: Record<ActionId, Combo[]>, alsoTaken: Combo[] = []): void {
+  for (const action of DOC_F_KEYS) {
+    if (!map[action].length) continue;
+    for (const combo of DEFAULT_KEYMAP[action].filter((c) => /^f\d/.test(c.key))) {
+      const taken = [...Object.values(map).flat(), ...alsoTaken].some((c) => sameCombo(c, combo));
+      if (!taken) map[action] = [...map[action], combo];
+    }
+  }
+}
 
 /** Keybind actions grouped into sections for the Settings UI. Every ActionId
  *  must appear in exactly one group. */
@@ -278,7 +344,8 @@ export const ACTION_GROUPS: ActionGroup[] = [
     title: "Speech doc",
     actions: [
       "docPocket", "docHat", "docBlock", "docTag", "docAnalytic", "docUndertag", "docBody",
-      "docCite", "docEmphasis", "docUnderline", "docClearFormat", "docBold", "docItalic", "docFind", "docQuickCards",
+      "docCite", "docEmphasis", "docUnderline", "docClearFormat", "docBold", "docItalic", "docFind", "docReplace", "docQuickCards",
+      "docHighlight", "docCondense", "docUncondense", "docPrevCite", "docSaveAs", "docShrink", "docRegrow", "docPrevHeading", "docNextHeading", "docMoveUp", "docMoveDown", "docReadMode", "docMarker",
       "sendToSpeechCursor", "sendLineToFlow",
     ],
   },
@@ -368,6 +435,7 @@ const KEY_LABELS_MAC: Record<string, string> = {
   "}": "]",
   "{": "[",
   "!": "1",
+  "*": "8",
 };
 const KEY_LABELS_WIN: Record<string, string> = {
   "`": "`",
@@ -386,6 +454,7 @@ const KEY_LABELS_WIN: Record<string, string> = {
   "}": "]",
   "{": "[",
   "!": "1",
+  "*": "8",
 };
 
 export function comboLabel(combo: Combo, isMac: boolean): string {

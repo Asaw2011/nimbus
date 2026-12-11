@@ -1,7 +1,7 @@
 // App-wide settings (Svelte 5 runes), persisted to localStorage.
 
 import type { ActionId, Combo } from "./keymap";
-import { actionLabel, DEFAULT_BULK_ROWS, DEFAULT_KEYMAP, reservedBinding, sameCombo } from "./keymap";
+import { actionLabel, addDocFKeys, DEFAULT_BULK_ROWS, DEFAULT_KEYMAP, reservedBinding, sameCombo } from "./keymap";
 import type { Macro } from "./macros";
 import type { CustomSound } from "./timerSound";
 import { defaultMacros, migrateLegacyMacro } from "./macros";
@@ -181,6 +181,8 @@ export interface Persisted {
   startRows: number;
   /** Combo[] per action; old saves may hold a single Combo (normalized on load). */
   keymap: Partial<Record<ActionId, Combo | Combo[]>>;
+  /** The doc's F-keys were added to this saved keymap (1.8.6, once). */
+  docFKeys?: boolean;
   macros: Macro[];
   /** How many rows the bulk insert actions add (default 3, clamped 2–50). */
   bulkRows: number;
@@ -654,6 +656,7 @@ class Settings {
           merged[action as ActionId] = Array.isArray(v) ? v : [v];
         }
       }
+      if (!p.docFKeys) addDocFKeys(merged, (p.macros ?? []).flatMap((m) => m.combo ?? []));
       this.keymap = merged;
     }
     if (p.macros) {
@@ -779,6 +782,7 @@ class Settings {
       docZoom: this.docZoom,
       sendAtCursor: this.sendAtCursor,
       keymap: $state.snapshot(this.keymap) as Record<ActionId, Combo[]>,
+      docFKeys: true,
       macros: $state.snapshot(this.macros) as Macro[],
       libraryRoots: $state.snapshot(this.libraryRoots) as LibraryRoot[],
       starredFiles: [...this.starredFiles],
