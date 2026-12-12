@@ -4,6 +4,7 @@
   // selected block if one exists, else the current cell.
 
   import { store } from "../model/round.svelte";
+  import { fitInView } from "$lib/util/fitInView";
   import { settings } from "../model/settings.svelte";
   import { editorFor } from "../doc/cardmirror.svelte";
   import { combosLabel } from "../model/keymap";
@@ -249,7 +250,7 @@
         <button class="rb" class:on={rowMenuOpen} title="Rows" onclick={() => (rowMenuOpen = !rowMenuOpen)}>Row ▾</button>
         {#if rowMenuOpen}
           <button class="row-menu-backdrop" aria-label="Close menu" onclick={() => (rowMenuOpen = false)}></button>
-          <div class="row-menu-pop">
+          <div class="row-menu-pop" use:fitInView>
             <button onclick={() => insertRow(0)}>Insert Above <kbd>{combosLabel(km.insertRowAbove, mac)}</kbd></button>
             <button onclick={() => insertRow(1)}>Insert Below <kbd>{combosLabel(km.insertRowBelow, mac)}</kbd></button>
             <button class="danger" onclick={deleteRow}>Delete Row <kbd>{combosLabel(km.deleteRow, mac)}</kbd></button>
@@ -277,7 +278,7 @@
           <button class="rb" class:on={sendMenuOpen} data-tour="send" title="Send to doc" onclick={() => (sendMenuOpen = !sendMenuOpen)}>Send ▾</button>
           {#if sendMenuOpen}
             <button class="row-menu-backdrop" aria-label="Close menu" onclick={() => (sendMenuOpen = false)}></button>
-            <div class="row-menu-pop">
+            <div class="row-menu-pop" use:fitInView>
               {#if onsendcell}
                 <button onclick={() => { sendMenuOpen = false; onsendcell?.(); }} title="Send cells to doc">{sendCellLabel} <kbd>{combosLabel(km.sendCellsToDoc, mac)}</kbd></button>
               {/if}

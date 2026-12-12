@@ -21,6 +21,7 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fitInView } from "$lib/util/fitInView";
   import type { Round, RoundMeta, Side, SpeechTemplate } from "../model/types";
   import { splitForSide } from "../model/templates";
   import { listRounds, loadRound, saveRound, deleteRound } from "../model/persist";
@@ -837,7 +838,7 @@
   </svg>
   {#if choosing && !choosing.home}
     <div class="pick-backdrop" role="presentation" onclick={() => (choosing = null)}></div>
-    <div class="pick-dialog" role="dialog" aria-label="New flow in {choosing.t.name}">
+    <div class="pick-dialog" role="dialog" aria-label="New flow in {choosing.t.name}" use:fitInView={{ shift: true }}>
       <div class="pick-where">New flow in <b>{choosing.t.name}</b></div>
       {@render sidePicker()}
     </div>

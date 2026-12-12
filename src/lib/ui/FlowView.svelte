@@ -379,6 +379,7 @@
     bumpDocFontSize(delta: number): void;
     insertCMAtCursor(nodes: unknown[]): void;
     insertCMAtCachedCursor(id: string, nodes: unknown[]): unknown | null;
+    insertCMIntoStored(id: string, content: unknown, nodes: unknown[]): unknown | null;
     insertNodeAtCursor(node: unknown): void;
     invalidateCache(id: string): void;
   }
@@ -730,7 +731,10 @@
       content && typeof content === "object" && (content as { type?: string }).type === "doc"
         ? (content as { type: string; content?: unknown[] })
         : { type: "doc", content: [] };
-    return { ...doc, content: [...(doc.content ?? []), ...nodes] };
+    // An empty last line would sit as a gap above what is sent.
+    const kept = [...(doc.content ?? [])] as { type?: string; content?: unknown[] }[];
+    while (kept.length && kept[kept.length - 1]?.type === "paragraph" && !kept[kept.length - 1]?.content?.length) kept.pop();
+    return { ...doc, content: [...kept, ...nodes] };
   }
 
   /** Route sent cards to the ★ speech doc, wherever it is: the docked live
@@ -746,28 +750,32 @@
     } else if (docBridge.isPoppedOut(id)) {
       const { emit } = await import("@tauri-apps/api/event");
       await emit("nimbus:insert-into-speech", { id, nodes });
-    } else if (atCursor && docRef) {
-      // Background tab, cursor variant: insert at that doc's cached cursor and
-      // persist the result (no invalidate - we just updated its cache). Falls
-      // back to appending if the doc has no cached cursor yet (never opened).
+    } else if (docRef) {
+      // Background tab: insert at that doc's cursor, where you left it, like
+      // Verbatim's send to speech. (It used to go to the END of the doc, so a
+      // card meant for the hat you were in landed under the last one.) Persist
+      // the result (no invalidate - we just updated its cache). A doc not
+      // opened yet this session gets an editor made for it and the cards at its
+      // end, as an edit you can undo.
       const updated = docRef.insertCMAtCachedCursor(id, nodes);
       if (updated != null) {
         docsStore.saveContent(id, updated);
       } else if (!docShare.append(id, nodes)) {
         const content = await docsStore.loadContent(id);
-        docsStore.saveContent(id, appendCMToDocJSON(content, nodes));
-        docRef.invalidateCache(id);
+        const made = docRef?.insertCMIntoStored(id, content, nodes);
+        if (made != null) docsStore.saveContent(id, made);
+        else {
+          docsStore.saveContent(id, appendCMToDocJSON(content, nodes));
+          docRef?.invalidateCache(id);
+        }
       }
     } else if (!docShare.append(id, nodes)) {
       const content = await docsStore.loadContent(id);
       docsStore.saveContent(id, appendCMToDocJSON(content, nodes));
-      // The docked editor caches each doc's state in memory; drop the speech
-      // doc's cache so switching to it reloads the just-appended content
-      // instead of the stale cached version (the "sent but never appears" bug).
-      docRef?.invalidateCache(id);
+      // (No docked editor here, so no cached copy of the doc to drop.)
     }
     const name = docsStore.docs.find((d) => d.id === id)?.name ?? "speech";
-    flashDocStatus(`Sent to ★ ${name}${atCursor ? " (at cursor)" : ""}`);
+    flashDocStatus(`Sent to ★ ${name}`);
   }
 
   let docStatusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2898,6 +2906,9 @@
     position: fixed;
     left: 0;
     top: 0;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     z-index: 31;
     background: var(--panel);
     border: 1px solid var(--border);

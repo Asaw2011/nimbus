@@ -12,7 +12,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { EditorState, TextSelection, type Command, type Transaction } from "prosemirror-state";
+  import { EditorState, Selection as PMSelection, TextSelection, type Command, type Transaction } from "prosemirror-state";
   import { EditorView } from "prosemirror-view";
   import { toggleMark, setBlockType, baseKeymap, chainCommands } from "prosemirror-commands";
   // CardMirror's authoritative tag/analytic boundary editing (ported from
@@ -58,6 +58,7 @@
   import { matchesAny, comboLabel, combosLabel, type ActionId } from "$lib/model/keymap";
   import { pinchZoom } from "$lib/util/pinch";
   import { fitRows, rowCount, setStep } from "$lib/util/fitbar";
+  import { fitInView } from "$lib/util/fitInView";
   import QuickCards from "./QuickCards.svelte";
   import "$lib/cardmirror/cardmirror.css";
   import "./docSkins.css";
@@ -412,8 +413,8 @@
     if (readMode || !view) return;
     if (!picked.has(item.key)) { picked = new Set([item.key]); pickAnchor = item.key; }
     const items = pickedItems.length ? pickedItems : [item];
-    // Keep it on screen; the menu is about 330 px tall.
-    ctx = { x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 340), items };
+    // fitInView slides it back on screen and caps its height to the window.
+    ctx = { x: e.clientX, y: e.clientY, items };
   }
   function closeCtx() { ctx = null; }
   const ctxCards = $derived(ctx ? ctx.items.filter((it) => it.level === 4) : []);
@@ -1512,6 +1513,7 @@
 
   function setBlock(type: string) {
     if (!view) return;
+    ensureLine();
     if (type === "analytic") { makeAnalytic(); return; }
     if (type === "tag") { makeCard(); return; }
     // Pocket/Hat/Block are top-level headings that a card / analytic_unit's
@@ -1526,6 +1528,16 @@
     const nt = schema.nodes[type];
     if (nt) setBlockType(nt)(view.state, view.dispatch);
     view.focus();
+  }
+
+  /** A brand-new doc has no lines at all, so there is nothing for Pocket, Tag
+   *  or Analytic to turn into a heading until you type. Give it its empty first
+   *  line, with the cursor in it. (A normal edit, so a shared doc gets it too.) */
+  function ensureLine() {
+    if (!view || view.state.doc.childCount > 0) return;
+    const tr = view.state.tr.insert(0, schema.nodes.paragraph.create());
+    tr.setSelection(TextSelection.create(tr.doc, 1));
+    view.dispatch(tr);
   }
 
   /** "Body" - plain, unformatted text wherever the cursor is.
@@ -1906,7 +1918,25 @@
     const b = e.currentTarget as HTMLElement;
     popX = b.getBoundingClientRect().left - (barEl?.getBoundingClientRect().left ?? 0);
     pop = pop === which ? null : which;
+    fitPop();
   }
+  /** How tall a toolbar menu may be: the room between the toolbar and the
+   *  bottom of this pane, measured. (It was the window's height less a guess,
+   *  so in a short pane - split screen, or the doc under the flow - the end of
+   *  the ⋯ menu hung below the pane, cut off where no scrolling could reach.) */
+  let popMaxH = $state(400);
+  function fitPop() {
+    if (!rootEl || !barEl) return;
+    const root = rootEl.getBoundingClientRect();
+    const bar = barEl.getBoundingClientRect();
+    const scale = rootEl.offsetHeight ? root.height / rootEl.offsetHeight : 1;
+    popMaxH = Math.max(80, Math.floor((root.bottom - bar.bottom) / (scale || 1)) - 10);
+  }
+  $effect(() => {
+    if (!pop) return;
+    window.addEventListener("resize", fitPop);
+    return () => window.removeEventListener("resize", fitPop);
+  });
   function fromMenu(fn: () => void) { pop = null; fn(); }
 
   // ── CardMirror card tools (condense, reference, links) ─────────
@@ -2136,16 +2166,31 @@
     if (!base) return null;
     try {
       nodes.forEach(stripBlankRunMarks);
-      const frag = Fragment.fromArray(nodes.map((j) => schema.nodeFromJSON(j as never)));
-      const at = base.selection.$from;
-      const pos = at.depth > 0 ? at.after(1) : base.selection.from;
-      const tr = base.tr.insert(pos, frag);
-      const after = Math.min(pos + frag.size, tr.doc.content.size);
-      tr.setSelection(TextSelection.near(tr.doc.resolve(after)));
+      const tr = insertHere(base, nodes.map((j) => schema.nodeFromJSON(j as never)));
       dispatchTo(id, tr);
       return docShare.packed(id) ?? hiddenState(id)!.doc.toJSON();
     } catch (err) {
       console.error("insertCMAtCachedCursor failed", err);
+      return null;
+    }
+  }
+
+  /** Send to a doc that hasn't been opened yet this session (so it has no
+   *  editor to insert into): load it as one, add the cards at its end as an
+   *  ordinary edit, and keep it. Opening the doc then shows that same editor,
+   *  so Ctrl+Z takes the cards back out. (Written straight into the saved file
+   *  instead, the send could never be undone.) Returns the content to save. */
+  export function insertCMIntoStored(id: string, content: unknown, nodes: unknown[]): unknown | null {
+    if (!view || !nodes.length || id === currentDocId) return null;
+    try {
+      nodes.forEach(stripBlankRunMarks);
+      const base = buildState(content);
+      const at = base.apply(base.tr.setSelection(PMSelection.atEnd(base.doc)));
+      const tr = insertHere(at, nodes.map((j) => schema.nodeFromJSON(j as never)));
+      cacheState(id, at.apply(tr));
+      return hiddenState(id)!.doc.toJSON();
+    } catch (err) {
+      console.error("insertCMIntoStored failed", err);
       return null;
     }
   }
@@ -2164,14 +2209,29 @@
    *  them so successive inserts stack in order. */
   function insertPMAtCursor(pm: PMNode[]) {
     if (!view || !pm.length) return;
-    const frag = Fragment.fromArray(pm);
-    const at = view.state.selection.$from;
-    const pos = at.depth > 0 ? at.after(1) : view.state.selection.from;
-    const tr = view.state.tr.insert(pos, frag);
-    const after = Math.min(pos + frag.size, tr.doc.content.size);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(after)));
-    view.dispatch(allowInRead(tr.scrollIntoView()));
+    view.dispatch(allowInRead(insertHere(view.state, pm).scrollIntoView()));
     view.focus();
+  }
+
+  /** Where sent cards go: right after the line the cursor is on. If that line
+   *  is an empty one, they take its place, so no blank gap is left above them.
+   *  The cursor then sits at the END of the last one sent, so the next send
+   *  lands right after it (it used to jump into the heading below, and the
+   *  next cards went under that heading instead). */
+  function insertHere(state: EditorState, pm: PMNode[]): Transaction {
+    const frag = Fragment.fromArray(pm);
+    const sel = state.selection;
+    const at = sel.$from;
+    let from = at.depth > 0 ? at.after(1) : sel.from;
+    let to = from;
+    if (at.depth > 0) {
+      const line = at.node(1);
+      if (line.type.name === "paragraph" && line.content.size === 0) { from = at.before(1); to = at.after(1); }
+    }
+    const tr = state.tr.replaceWith(from, to, frag);
+    const end = Math.min(from + frag.size, tr.doc.content.size);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
+    return tr;
   }
 
   /** Route a doc keydown through the configurable keymap. Returns true (and lets
@@ -3069,7 +3129,7 @@
       <div class="pop-backdrop" role="presentation" onclick={() => (pop = null)}></div>
     {/if}
     {#if pop === "hl"}
-      <div class="pop" style="--x: {popX}px; --w: 226px">
+      <div class="pop" style="--x: {popX}px; --w: 226px; --maxh: {popMaxH}px">
         <div class="pop-row">
           {#each HL_COLORS as c}
             <button class="hl-swatch big" class:sel={hlColor === c.name} style="background:{c.css}" onclick={() => pickHighlight(c.name)} title="Highlight {c.name}" aria-label="Highlight {c.name}"></button>
@@ -3095,7 +3155,7 @@
       {#snippet item(label: string, run: () => void, action: ActionId | null = null)}
         <button class="menu-item" onclick={() => fromMenu(run)}><span>{label}</span>{#if action}<span class="k">{keyHint(action)}</span>{/if}</button>
       {/snippet}
-      <div class="pop menu" style="--x: {popX}px; --w: 226px">
+      <div class="pop menu" style="--x: {popX}px; --w: 226px; --maxh: {popMaxH}px">
         {#if step >= 6}
           {@render item("Undertag", () => setBlock("undertag"), "docUndertag")}
           {@render item("Clear formatting", () => onWord(clearMarks), "docClearFormat")}
@@ -3239,7 +3299,7 @@
       </aside>
       {#if ctx}
         <div class="pop-backdrop" role="presentation" onclick={closeCtx} oncontextmenu={(e) => { e.preventDefault(); closeCtx(); }}></div>
-        <div class="ctx-menu" style="left: {ctx.x}px; top: {ctx.y}px" role="menu">
+        <div class="ctx-menu" style="left: {ctx.x}px; top: {ctx.y}px" role="menu" use:fitInView={{ shift: true }}>
           <div class="ctx-title">{ctx.items.length > 1 ? `${ctx.items.length} picked` : ctx.items[0].text}</div>
           <button class="menu-item" onclick={() => ctxDo("copy")}><span>Copy {ctxWhat}</span><span class="k">Ctrl+C</span></button>
           <button class="menu-item" onclick={() => ctxDo("cut")}><span>Cut {ctxWhat}</span><span class="k">Ctrl+X</span></button>
@@ -3468,8 +3528,9 @@
     width: min(var(--w), calc(100% - 12px));
     left: clamp(6px, var(--x), max(6px, calc(100% - var(--w) - 6px)));
     box-sizing: border-box;
-    max-height: calc(100vh - 170px);
+    max-height: var(--maxh, 400px);
     overflow-y: auto;
+    overscroll-behavior: contain; /* the wheel scrolls the menu, never the pane behind it */
     padding: 8px 10px;
     background: var(--panel);
     border: 1px solid var(--border);

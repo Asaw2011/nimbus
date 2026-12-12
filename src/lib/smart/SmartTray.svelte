@@ -6,6 +6,7 @@
   // every insert is a click. Tab-to-accept, which does touch cell key
   // handling, is deliberately a later step.
   import { untrack } from "svelte";
+  import { fitInView } from "$lib/util/fitInView";
   import { store } from "$lib/model/round.svelte";
   import { laneAbbr } from "$lib/model/types";
   import type { DocNode } from "$lib/docx/parse";
@@ -410,6 +411,7 @@
   {#if open}
     <div
       class="tray"
+      use:fitInView={{ grow: "up" }}
       data-tour-panel="smart"
       class:dropping
       role="dialog"

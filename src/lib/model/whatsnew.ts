@@ -24,6 +24,18 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.7",
+    headline: "Send to speech goes where your cursor is",
+    items: [
+      "` from another doc now puts the card at your speech doc's cursor, even when the speech doc isn't the tab you're looking at. It used to go to the end of the doc, under the last heading.",
+      "Ctrl+Z in the speech doc takes back cards you sent to it with ` from another doc.",
+      "Sending several cards in a row stacks them in order under the same heading. Before, the second one could land under the next heading down.",
+      "Sending onto an empty line fills that line, so there's no blank gap above the card.",
+      "Menus fit a short or split-screen window: the speech doc's ⋯ menu, Row and Send in the flow, right-click menus, the Smart blocks tray and the answer-number menu now scroll inside the space you can see instead of running off the bottom.",
+      "In a brand-new speech doc, Pocket, Hat, Block, Tag and Analytic work right away. You no longer have to type something first.",
+    ],
+  },
+  {
     version: "1.8.6",
     headline: "A much better speech doc, and you can share it with your partner",
     items: [

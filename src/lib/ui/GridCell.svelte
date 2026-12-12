@@ -1,5 +1,6 @@
 <script lang="ts">
   import { answerOf, isAnswered, isOtherLane, type Cell, type CellItem } from "../model/types";
+  import { fitInView } from "$lib/util/fitInView";
   import { nodeAuthor, type DocNode } from "../docx/parse";
   import { store, type AnswerRef } from "../model/round.svelte";
   import { feature } from "../telemetry/telemetry";
@@ -79,9 +80,12 @@
   function startNoEdit(badge?: HTMLElement) {
     noDraft = cell.answerNo === NO_NUMBER ? "" : (cell.answerNo ?? "");
     noBad = false;
-    // Near the top of the screen the menu opens downward so it isn't hidden
-    // under the column headers.
-    menuDown = (badge?.getBoundingClientRect().top ?? 999) < 240;
+    // Near the top of the flow the menu opens downward so it isn't hidden
+    // under the column headers. Measured from the top of the grid, not the
+    // window: with the doc above the flow, the grid starts halfway down.
+    const top = badge?.getBoundingClientRect().top ?? 999;
+    const gridTop = (badge?.closest(".grid-scroll") as HTMLElement | null)?.getBoundingClientRect().top ?? 0;
+    menuDown = top - gridTop < 240;
     editingNo = true;
   }
   function menuDo(fn: () => void, close = true) {
@@ -1080,7 +1084,7 @@
            prevents mousedown so the number box never blur-commits half-typed
            text before the click lands. -->
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-      <div class="ans-menu" class:down={menuDown} bind:this={menuEl}
+      <div class="ans-menu" class:down={menuDown} bind:this={menuEl} use:fitInView={{ grow: menuDown ? "down" : "up" }}
         onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()}>
         <div class="am-row">
           <button class="am-step" disabled={!nb?.canDown}
