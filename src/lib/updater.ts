@@ -4,10 +4,23 @@
 export interface UpdateInfo {
   version: string;
   body: string | null;
+  /** Set only when this release was flagged important (see `important` in
+   *  model/whatsnew.ts): the one-sentence reason to show in the banner. */
+  important: string | null;
   /** Call to download + install. Pass a progress callback (0–100). */
   install: (onProgress?: (pct: number) => void) => Promise<void>;
   /** Call after install to restart the app. */
   relaunch: () => Promise<void>;
+}
+
+/**
+ * The release workflow (scripts/release-body.mjs) adds a line
+ * "IMPORTANT: <why>" to the manifest notes of a release flagged important.
+ * No such line = an ordinary update.
+ */
+export function importantReason(body: string | null | undefined): string | null {
+  const m = /^IMPORTANT:[ \t]*(.+)$/m.exec(body ?? "");
+  return m ? m[1].trim().slice(0, 200) : null;
 }
 
 /**
@@ -24,6 +37,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     return {
       version: update.version,
       body: update.body ?? null,
+      important: importantReason(update.body),
       install: async (onProgress) => {
         let downloaded = 0;
         let total = 0;

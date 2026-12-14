@@ -919,6 +919,14 @@ const LURK_AFTER_MS = 8_000;
  *  and time alone would mistake a sleeping window for a blocked network. */
 const RELAY_FAILOVER_MS = 30_000;
 const RELAY_FAILOVER_ATTEMPTS = 4;
+/** On Supabase, the partner seen on the relay again for this long (both
+ *  connections up): move the session back onto the relay. Long enough that a
+ *  relay flickering up for a moment doesn't bounce the session (each move
+ *  resends the flow in full), short enough that the backup is only borrowed. */
+const RELAY_RETURN_MS = 5_000;
+/** Anything heard over Supabase this recently means someone is listening there,
+ *  even if Supabase's presence list (which can trail a burst) hasn't caught up. */
+const SUPA_HEARD_MS = 10_000;
 
 /** Recent transport events, newest last, for diagnosing a real session
  *  (`globalThis.__nimbusRelayLog` in the console). Never persisted, never sent. */
@@ -935,7 +943,9 @@ try {
 /** Anonymous usage counts (src/lib/telemetry listens): one fixed word per
  *  transport event, nothing else. An event, not an import, so this module stays
  *  dependency-free and a stats problem can never reach the sync path. */
-function count(what: "relay" | "supabase" | "moved_to_supabase" | "relay_drop" | "refused"): void {
+function count(
+  what: "relay" | "supabase" | "moved_to_supabase" | "back_to_relay" | "relay_drop" | "refused",
+): void {
   try {
     globalThis.dispatchEvent?.(new CustomEvent("nimbus:sync", { detail: what }));
   } catch {
@@ -972,6 +982,21 @@ function count(what: "relay" | "supabase" | "moved_to_supabase" | "relay_drop" |
  * presented to the sync layer as an ordinary reconnect ("reconnecting", then
  * "joined" only once the partner is present on the new relay), so the existing
  * rejoin → resendEverything machinery re-delivers anything said into the gap.
+ *
+ * Supabase is the BACKUP, and it has a hard monthly message quota (blown in
+ * Dec 2026 by the two leaks below). So, since 1.8.8:
+ *  - Nothing is said on Supabase unless someone could hear it there
+ *    ({@link supaHasListener}). A session waiting for its partner used to put
+ *    every keystroke tick on both, for the whole round if they never came.
+ *  - A session on Supabase keeps its relay connection retrying, and moves
+ *    BACK to the relay once both partners are seen there for
+ *    {@link RELAY_RETURN_MS}. A move to Supabase used to be for the rest of the
+ *    session, so every relay blip (sleep, wifi) parked a pair on the backup.
+ *  - Losing the relay (unreachable from here) only moves the session to
+ *    Supabase once Supabase is joined AND the partner is there — so a Supabase
+ *    that is down, blocked or over quota never takes a working session with it.
+ *    Until then it keeps retrying the relay. And Supabase refusing us while we
+ *    are on it sends the session back to the relay instead of ending it.
  */
 class DualChannel implements Channel {
   status: RealtimeStatus = "idle";
@@ -993,6 +1018,17 @@ class DualChannel implements Channel {
   /** When OUR relay connection last dropped, mid-session; 0 while up. */
   private relayDownSince = 0;
   private failoverTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The relay has been unreachable from here long enough to fail over; we
+   *  move the moment Supabase can actually carry the session. */
+  private relayFailing = false;
+  /** On Supabase: since when the partner has been seen on the relay with us. */
+  private returnSince = 0;
+  private returnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Supabase's presence list has arrived on the current connection, so an
+   *  empty one really means nobody else is there. */
+  private supaPresenceKnown = false;
+  /** When anything last arrived over Supabase. */
+  private supaHeardAt = 0;
   /** Mid-session move in progress: "joined" is held back until the partner is
    *  on the new relay, so the rejoin hello it triggers actually reaches them. */
   private switching = false;
@@ -1041,6 +1077,7 @@ class DualChannel implements Channel {
 
   private openSupa(): void {
     if (this.supa || this.supaRefused || this.closed) return;
+    this.supaPresenceKnown = false;
     const ch: SupabaseChannel = new SupabaseChannel(`realtime:${this.name}`, this.key, this.meta, {
       onStatus: () => {
         if (this.supa === ch) this.onSubStatus("supabase");
@@ -1072,8 +1109,28 @@ class DualChannel implements Channel {
     const ch = this.supa;
     this.supa = null;
     this.supaPeers = [];
+    this.supaPresenceKnown = false;
     this.dropHeld();
     ch?.close();
+  }
+
+  /**
+   * Whether a frame said on Supabase could reach anyone. Only a definite "no"
+   * holds it back: our presence list has arrived and shows nobody else, and
+   * nothing has been heard there lately. Anything unknown (not joined yet —
+   * the frame waits in the outbox as before — or presence not in yet) sends,
+   * so a partner who is really there never misses a frame.
+   */
+  private supaHasListener(): boolean {
+    if (!this.supa) return false;
+    if (this.supa.status !== "joined" || !this.supaPresenceKnown) return true;
+    if (this.others(this.supaPeers).length) return true;
+    return Date.now() - this.supaHeardAt < SUPA_HEARD_MS;
+  }
+
+  /** The partner can be heard on the relay right now (both of us connected). */
+  private relayHasPartner(): boolean {
+    return !!this.relay && !this.relayDead && this.relaySees() && this.others(this.relayPeers).length > 0;
   }
 
   private others(peers: PresencePeer[]): PresencePeer[] {
@@ -1091,10 +1148,17 @@ class DualChannel implements Channel {
 
   private fromRelay(event: string, payload: unknown): void {
     if (this.active === null) this.settleOnRelay();
-    if (this.active === "relay") this.handlers.onMessage?.(event, payload);
+    // On Supabase and the partner is talking on the relay: they have moved
+    // back already. Follow at once (they may have stopped listening on Supabase).
+    else if (this.active === "supabase") this.switchToRelay();
+    if (this.active !== "relay") return;
+    // A message means the partner is here, so a move in progress is complete.
+    if (this.switching) this.finishSwitch();
+    this.handlers.onMessage?.(event, payload);
   }
 
   private fromSupa(event: string, payload: unknown): void {
+    this.supaHeardAt = Date.now();
     if (this.active === "supabase") return this.deliverSupa(event, payload);
     if (this.relayDead || !this.relay) {
       this.switchToSupa();
@@ -1145,7 +1209,11 @@ class DualChannel implements Channel {
     }
     this.clearGrace();
     this.clearLurk();
-    this.closeRelay();
+    // ⚠ The relay stays open (it keeps retrying if it is down): it is how the
+    // session finds its way back off the backup. Only a relay that refused us
+    // for good is let go.
+    if (this.relayDead) this.closeRelay();
+    else this.relayAbsentSince = 0;
     if (!this.supa) this.openSupa();
     const held = this.held;
     this.held = [];
@@ -1158,9 +1226,56 @@ class DualChannel implements Channel {
   }
 
   private trySwitchDone(): void {
-    if (this.switching && this.supa?.status === "joined" && this.others(this.supaPeers).length) {
-      this.finishSwitch();
+    if (!this.switching) return;
+    const there =
+      this.active === "relay"
+        ? this.relay?.status === "joined" && this.others(this.relayPeers).length > 0
+        : this.supa?.status === "joined" && this.others(this.supaPeers).length > 0;
+    if (there) this.finishSwitch();
+  }
+
+  /**
+   * Off the backup and back onto the relay — the partner is there (or Supabase
+   * refused us and the relay is all we have). Presented to the sync layer as a
+   * reconnect, exactly like the move the other way, so both sides announce a
+   * rejoin and resend whatever was said into the gap.
+   */
+  private switchToRelay(): void {
+    if (this.closed || this.active !== "supabase" || !this.relay || this.relayDead) return;
+    note("moved back from Supabase to the relay");
+    count("back_to_relay");
+    this.clearReturn();
+    this.active = "relay";
+    this.relayFailing = false;
+    this.relayAbsentSince = 0;
+    this.switching = true;
+    this.setStatus("reconnecting");
+    this.closeSupa();
+    this.trySwitchDone();
+    this.emitPresence();
+    if (!this.switching) this.syncStatus();
+  }
+
+  /** On Supabase with the partner visible on the relay: move back once that
+   *  has held for {@link RELAY_RETURN_MS}. Also run from ensureFresh, because a
+   *  backgrounded window's timers cannot be trusted to fire on time. */
+  private checkReturn(): void {
+    if (this.closed || this.active !== "supabase" || !this.relayHasPartner()) return this.clearReturn();
+    if (!this.returnSince) this.returnSince = Date.now();
+    const left = RELAY_RETURN_MS - (Date.now() - this.returnSince);
+    if (left <= 0) return this.switchToRelay();
+    if (!this.returnTimer) {
+      this.returnTimer = setTimeout(() => {
+        this.returnTimer = null;
+        this.checkReturn();
+      }, left + 10);
     }
+  }
+
+  private clearReturn(): void {
+    if (this.returnTimer) clearTimeout(this.returnTimer);
+    this.returnTimer = null;
+    this.returnSince = 0;
   }
 
   private finishSwitch(): void {
@@ -1225,18 +1340,22 @@ class DualChannel implements Channel {
         if (!this.relayAbsentSince) this.relayAbsentSince = Date.now();
         this.checkLurk();
       }
+      this.trySwitchDone();
     }
-    if (this.active !== "supabase") this.emitPresence();
+    if (this.active === "supabase") this.checkReturn();
+    else this.emitPresence();
   }
 
   private onSupaPresence(peers: PresencePeer[]): void {
     this.supaPeers = peers;
+    this.supaPresenceKnown = true;
     if (this.active === "supabase") {
       this.trySwitchDone();
       this.emitPresence();
       return;
     }
     if (this.active === "relay") {
+      if (this.relayFailing) return this.tryFailover();
       // Lurking, and the partner showed up on Supabase while absent from the
       // relay — they may have fallen back. Same grace as a held message.
       if (this.others(peers).length && this.relaySees() && !this.others(this.relayPeers).length) {
@@ -1291,15 +1410,22 @@ class DualChannel implements Channel {
 
   /**
    * Our relay connection has been down a while: if it has also failed enough
-   * attempts, the relay is unreachable from here — move to Supabase.
+   * attempts, the relay is unreachable from here — fail over to Supabase, but
+   * only once Supabase can really carry the session ({@link tryFailover}). The
+   * relay keeps retrying meanwhile, and coming back cancels the whole thing.
    */
   private checkFailover(): void {
     if (this.active !== "relay" || !this.relayDownSince || this.closed) return;
     const left = RELAY_FAILOVER_MS - (Date.now() - this.relayDownSince);
     const tries = this.relay?.failedAttempts ?? 0;
     if (left <= 0 && tries >= RELAY_FAILOVER_ATTEMPTS) {
-      note(`relay unreachable for ${Math.round((Date.now() - this.relayDownSince) / 1000)}s after ${tries} attempts`);
-      this.onRelayDead();
+      if (!this.relayFailing) {
+        note(`relay unreachable for ${Math.round((Date.now() - this.relayDownSince) / 1000)}s after ${tries} attempts; looking for the partner on Supabase`);
+        this.relayFailing = true;
+      }
+      this.clearLurk();
+      this.openSupa();
+      this.tryFailover();
       return;
     }
     if (!this.failoverTimer) {
@@ -1310,10 +1436,23 @@ class DualChannel implements Channel {
     }
   }
 
+  /**
+   * The relay is failing from here: move to Supabase only when it is joined
+   * and the partner is on it (they follow us there within ~8s, see
+   * LURK_AFTER_MS). A Supabase that is down, blocked or over its quota never
+   * gets that far, so the session stays put, retrying the relay, instead of
+   * moving onto a backup that can't carry it.
+   */
+  private tryFailover(): void {
+    if (!this.relayFailing || this.active !== "relay" || this.closed) return;
+    if (this.supa?.status === "joined" && this.others(this.supaPeers).length) this.switchToSupa();
+  }
+
   private clearFailover(): void {
     if (this.failoverTimer) clearTimeout(this.failoverTimer);
     this.failoverTimer = null;
     this.relayDownSince = 0;
+    this.relayFailing = false;
   }
 
   private onRelayDead(): void {
@@ -1336,7 +1475,15 @@ class DualChannel implements Channel {
     this.supaRefused = true;
     this.supa = null;
     this.supaPeers = [];
+    this.supaPresenceKnown = false;
     this.dropHeld();
+    // On the backup and the backup said no (e.g. over its quota): back to the
+    // relay, which is still connected or retrying. The partner sees us there
+    // and follows (checkReturn on their side).
+    if (this.active === "supabase" && this.relay && !this.relayDead) {
+      note("Supabase refused us; back to the relay");
+      return this.switchToRelay();
+    }
     // Only the end of partner flowing if the relay can't carry it either.
     if (this.active === "supabase" || this.relayDead || !this.relay) this.giveUp(response);
   }
@@ -1348,6 +1495,7 @@ class DualChannel implements Channel {
     this.clearGrace();
     this.clearLurk();
     this.clearFailover();
+    this.clearReturn();
     this.closeRelay();
     this.handlers.onRejected?.(response);
     this.setStatus("refused");
@@ -1369,8 +1517,15 @@ class DualChannel implements Channel {
         }
       }
     }
+    if (which === "supabase" && this.supa) {
+      // A new connection gets a new presence list; until it arrives, empty
+      // proves nothing.
+      if (this.supa.status !== "joined") this.supaPresenceKnown = false;
+      else this.tryFailover();
+    }
+    if (which === "relay" && this.active === "supabase") this.checkReturn();
     if (this.switching) {
-      if (which === "supabase") this.trySwitchDone();
+      if (which === this.active) this.trySwitchDone();
       return;
     }
     if (this.active === null || this.active === which) this.syncStatus();
@@ -1399,10 +1554,17 @@ class DualChannel implements Channel {
   broadcast(event: string, payload: unknown, queueIfDown = true): boolean {
     if (this.closed) return false;
     if (this.active === "relay") return this.relay?.broadcast(event, payload, queueIfDown) ?? false;
-    if (this.active === "supabase") return this.supa?.broadcast(event, payload, queueIfDown) ?? false;
-    // Not settled: say it on both. The partner is on at least one of them.
+    // On Supabase with nobody there to hear it: report it NOT sent rather than
+    // spend a message on it. The sync layer then keeps the edit pending and
+    // sends it in the first diff after the partner is back (or we are back on
+    // the relay) — instead of it "arriving" into an empty room and being lost.
+    if (this.active === "supabase") {
+      return this.supaHasListener() ? (this.supa?.broadcast(event, payload, queueIfDown) ?? false) : false;
+    }
+    // Not settled: the relay always, Supabase only if someone could be there.
+    // Waiting for a partner who never came used to put a whole round on both.
     const a = this.relay?.broadcast(event, payload, queueIfDown) ?? false;
-    const b = this.supa?.broadcast(event, payload, queueIfDown) ?? false;
+    const b = this.supaHasListener() ? (this.supa?.broadcast(event, payload, queueIfDown) ?? false) : false;
     return a || b;
   }
 
@@ -1424,10 +1586,12 @@ class DualChannel implements Channel {
     this.checkGrace();
     this.checkLurk();
     this.checkFailover();
+    this.checkReturn();
   }
 
   close(): void {
     this.closed = true;
+    this.clearReturn();
     this.clearGrace();
     this.clearLurk();
     this.clearFailover();

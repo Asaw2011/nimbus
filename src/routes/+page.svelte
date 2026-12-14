@@ -480,8 +480,18 @@
 {/if}
 
 {#if pendingUpdate}
-  <div class="update-banner">
-    {#if updateState === "idle"}
+  <!-- An update flagged important (see `important` in model/whatsnew.ts) gets a
+       louder banner with the reason, and "Later" instead of ✕. Either way it
+       comes back on the next launch until it's installed. -->
+  <div class="update-banner" class:important={!!pendingUpdate.important}>
+    {#if updateState === "idle" && pendingUpdate.important}
+      <span class="update-text">
+        <strong>Important update: Nimbus {pendingUpdate.version}</strong>
+        <span class="update-why">{pendingUpdate.important}</span>
+      </span>
+      <button class="install" onclick={installUpdate}>Install now</button>
+      <button class="dismiss" onclick={() => (pendingUpdate = null)}>Later</button>
+    {:else if updateState === "idle"}
       <span>Nimbus {pendingUpdate.version} is available</span>
       <button onclick={installUpdate}>Install</button>
       <button class="dismiss" onclick={() => (pendingUpdate = null)}>✕</button>
@@ -532,6 +542,43 @@
     opacity: 0.7;
     font-size: 14px;
     padding: 2px 4px;
+  }
+  /* Important: amber, bigger, two lines, and it may wrap in a narrow window
+     rather than clip the reason. */
+  .update-banner.important {
+    background: #b45309;
+    border: 2px solid #fbbf24;
+    padding: 10px 16px;
+    font-size: 14px;
+    gap: 14px;
+    white-space: normal;
+    max-width: min(620px, calc(100vw - 24px));
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  }
+  .update-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .update-why {
+    font-size: 12.5px;
+    opacity: 0.95;
+  }
+  .update-banner.important .install {
+    background: #fff;
+    color: #92400e;
+    border-color: #fff;
+    font-size: 13px;
+    padding: 5px 14px;
+    white-space: nowrap;
+  }
+  .update-banner.important .install:hover {
+    background: #fef3c7;
+  }
+  .update-banner.important .dismiss {
+    font-size: 12px;
+    white-space: nowrap;
   }
   .toast {
     position: fixed;

@@ -14,6 +14,17 @@ export interface ReleaseNote {
   /** One line under the heading - what this release is about. */
   headline: string;
   items: string[];
+  /**
+   * ONLY for a release people must not skip (a fix that stops something
+   * breaking mid-round). One short sentence on why. When set, the release
+   * workflow puts it in the update manifest and the update banner turns into
+   * an "Important update" banner that says it. Leave it out for everything
+   * else: if every update is important, none of them is.
+   *
+   * It is read from THIS version's entry only, so it can never carry over to
+   * the next release by accident. Only builds from 1.8.8 on show it.
+   */
+  important?: string;
 }
 
 /**
@@ -23,6 +34,15 @@ export interface ReleaseNote {
  * files moved.
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    version: "1.8.8",
+    headline: "Important update: partner flowing stays connected",
+    important: "Fixes partner flowing cutting out mid-round. Make sure your partner updates too.",
+    items: [
+      "If you flow with a partner, this one matters. On older versions, a wifi drop at the wrong moment could end partner flowing mid-round with \"Partner flowing isn't available on this account.\" 1.8.8 keeps you connected and just reconnects. Make sure your partner updates too.",
+      "After a wifi drop or your laptop going to sleep, partner flowing now gets back on its fast connection by itself as soon as the wifi is back.",
+    ],
+  },
   {
     version: "1.8.7",
     headline: "Send to speech goes where your cursor is",

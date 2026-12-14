@@ -72,6 +72,20 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      # The release page text, which tauri-action also puts in latest.json
+      # "notes" for the updater. Adds "IMPORTANT: <why>" when this version's
+      # entry in src/lib/model/whatsnew.ts sets `important` (see that field).
+      - name: Release notes and important-update flag
+        id: body
+        shell: bash
+        run: |
+          {
+            echo "text<<NIMBUS_BODY_EOF"
+            node scripts/release-body.mjs
+            echo
+            echo "NIMBUS_BODY_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and publish
         uses: tauri-apps/tauri-action@v0
         env:
@@ -81,7 +95,7 @@ jobs:
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: "Nimbus v__VERSION__"
-          releaseBody: "Pick the one file for your system below. macOS: right-click the app and choose Open the first time. Windows: More info → Run anyway. See the release notes for details."
+          releaseBody: ${{ steps.body.outputs.text }}
           releaseDraft: true
           prerelease: false
           # tauri.updater.conf.json only sets bundle.createUpdaterArtifacts, and

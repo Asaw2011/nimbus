@@ -231,7 +231,11 @@
     updateStatus = "Checking…";
     try {
       const u = await checkForUpdate();
-      updateStatus = u ? `Version ${u.version} is available. Restart Nimbus to install it.` : "Nimbus is up to date.";
+      updateStatus = u
+        ? u.important
+          ? `Important update: version ${u.version} is available. ${u.important} Restart Nimbus to install it.`
+          : `Version ${u.version} is available. Restart Nimbus to install it.`
+        : "Nimbus is up to date.";
     } catch {
       updateStatus = "Couldn't check for updates. Check your internet connection and try again.";
     } finally {
