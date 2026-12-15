@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyIsForCells } from "$lib/util/keyOwner";
   import { isOtherLane, laneAbbr, laneLabel, sourceCol, type Row, type Sheet } from "../model/types";
   import { store } from "../model/round.svelte";
   import { settings } from "../model/settings.svelte";
@@ -610,6 +611,7 @@
   /** Keyboard ops on a multi-cell selection (editor is blurred then). */
   function onSelectionKeys(e: KeyboardEvent) {
     if (store.activeSheetId !== sheet.id || !store.hasMultiSelection) return;
+    if (!keyIsForCells(e)) return;
     const km = settings.keymap;
     if (e.key === "Backspace" || e.key === "Delete") {
       e.preventDefault();

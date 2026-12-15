@@ -35,6 +35,14 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.10",
+    headline: "Keys in the speech doc leave your flow alone",
+    items: [
+      "Pressing Delete or Backspace in the speech doc no longer clears cells you still had selected on the flow. Copy and the mark shortcuts had the same problem and are fixed too. The cells stay selected.",
+      "Same fix for other text boxes, like renaming a column or typing in search while cells are selected.",
+    ],
+  },
+  {
     version: "1.8.9",
     headline: "Answer numbers keep your block names",
     items: [

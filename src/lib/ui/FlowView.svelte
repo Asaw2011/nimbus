@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyIsForDoc } from "$lib/util/keyOwner";
   import { store } from "../model/round.svelte";
   import { settings } from "../model/settings.svelte";
   import { isOtherLane, sheetAccent } from "../model/types";
@@ -1696,6 +1697,9 @@
       return;
     }
     if (e.target instanceof HTMLElement && e.target.closest(".speech-doc")) return;
+    // Clicked in the doc pane without landing in its text: sending, tabs and
+    // panels still work, but nothing here may change the flow.
+    const forDoc = keyIsForDoc(e);
     const mod = e.metaKey || e.ctrlKey;
     // Flow → speech doc sends. Bare ` sends the cell/selection, Ctrl+` the whole
     // row, Ctrl+Delete removes. Skip when a real text field (round name, a rename
@@ -1717,7 +1721,7 @@
       }
       if (matchesAny(e, km.removeFromDoc)) {
         e.preventDefault();
-        removeCellAndDoc();
+        if (!forDoc) removeCellAndDoc();
         return;
       }
       const how = matchesAny(e, km.answerNext) ? "next"
@@ -1725,17 +1729,17 @@
         : matchesAny(e, km.answerGroup) ? "group"
         : matchesAny(e, km.answerUngroup) ? "ungroup"
         : null;
-      if (how && stepAnswer(how)) {
+      if (how && !forDoc && stepAnswer(how)) {
         e.preventDefault();
         return;
       }
     }
     if (matchesAny(e, km.undo)) {
       e.preventDefault();
-      store.undo();
+      if (!forDoc) store.undo();
     } else if (matchesAny(e, km.redo)) {
       e.preventDefault();
-      store.redo();
+      if (!forDoc) store.redo();
     } else if (matchesAny(e, km.newSheet)) {
       e.preventDefault();
       openNewSheet();
