@@ -7,6 +7,7 @@ import { doing } from "$lib/model/activity";
 import { loadBlob, loadBlobCached, saveBlob } from "$lib/model/blobs";
 import { settings } from "$lib/model/settings.svelte";
 import { applyMarks, type MarkedFile } from "./file-marks";
+import { hasLibrary, isWeb } from "$lib/platform";
 
 export interface LibFile {
   path: string;
@@ -99,8 +100,9 @@ class FileIndexStore {
       this.files = withSample(byUniquePath(cached.files));
       this.lastScanned = cached.scannedAt ?? 0;
     }
-    // Rescan in background when app starts
-    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    // Rescan in background when app starts. On the web the "disk" is the files
+    // brought into this browser (web/library.ts via ipc.ts) - same scan.
+    if (hasLibrary()) {
       // A real card library's index is far too big for the localStorage cache,
       // so it lives only on disk. Load that (fast) copy while the filesystem
       // walk runs, instead of showing an empty library until the walk finishes.
@@ -113,8 +115,10 @@ class FileIndexStore {
         });
       }
       void this.scan();
-      // Rescan when window regains focus (files may have changed)
-      window.addEventListener("focus", () => this.scheduleRescan());
+      // Rescan when window regains focus (files may have changed on disk). A
+      // web library only changes when files are added or removed in Settings,
+      // which rescans itself.
+      if (!isWeb()) window.addEventListener("focus", () => this.scheduleRescan());
     }
   }
 

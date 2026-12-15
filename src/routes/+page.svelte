@@ -22,6 +22,41 @@
   import Timer from "$lib/ui/Timer.svelte";
   import { isTimerWindow, initialTimerState, dockTimer } from "$lib/ui/timerWindow.svelte";
   import { flushDocs } from "$lib/doc/docs.svelte";
+  import { isWeb } from "$lib/platform";
+  import { idbBusy, requestPersistentStorage } from "$lib/web/idb";
+  import { startNetWatch } from "$lib/web/netwatch";
+  import { startNoExtensions } from "$lib/web/noExtensions";
+  import { cloud } from "$lib/web/cloud.svelte";
+
+  // Web build: cloud saves start once someone is signed in. The FIRST pull in
+  // a page load holds the app on a short "getting your flows" screen, so
+  // nothing is edited against a stale copy; if it brought anything down, the
+  // page reloads once so every store reads the fresh data.
+  let cloudGate = $state(false);
+  let cloudStarted = false;
+  $effect(() => {
+    if (!isWeb() || !auth.signedIn || cloudStarted || isSubWindow) return;
+    cloudStarted = true;
+    cloudGate = true;
+    const giveUp = setTimeout(() => (cloudGate = false), 10_000); // slow network: don't hold the app hostage
+    cloud
+      .start()
+      .then(({ changedLocal }) => {
+        const RELOADED = "nimbus.cloudReloaded";
+        if (changedLocal && !sessionStorage.getItem(RELOADED)) {
+          sessionStorage.setItem(RELOADED, "1");
+          location.reload();
+          return;
+        }
+        sessionStorage.removeItem(RELOADED);
+        cloudGate = false;
+      })
+      .catch((e) => {
+        console.warn("[cloud] start failed", e);
+        cloudGate = false;
+      })
+      .finally(() => clearTimeout(giveUp));
+  });
   import { reportError } from "$lib/model/crash";
   import { auth } from "$lib/model/auth.svelte";
   import LoginGate from "$lib/ui/LoginGate.svelte";
@@ -234,6 +269,26 @@
     window.addEventListener("pagehide", flushAll);
     window.addEventListener("beforeunload", flushAll);
     document.addEventListener("visibilitychange", onVisibility);
+    // Web build: the saves flushAll just started run in the background, and a
+    // closing tab can cut them off. If one hasn't committed yet, ask the
+    // browser's "Leave site?" question, which buys the write the time it needs.
+    // Registered AFTER flushAll so the flush has already been asked for.
+    const onBeforeUnloadWeb = (e: BeforeUnloadEvent) => {
+      // Also while a change hasn't reached the cloud yet: a school computer
+      // may wipe this browser the moment the tab is gone.
+      if (isWeb() && (idbBusy() || cloud.busy())) {
+        void cloud.flush();
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnloadWeb);
+    if (isWeb()) {
+      void requestPersistentStorage();
+      // Records outside connections for Settings -> Library's privacy check.
+      startNetWatch();
+      // Grammarly, LanguageTool, password managers etc. stay out of the text.
+      startNoExtensions();
+    }
     // Settings "Replay the guided tour" fires this from anywhere.
     const onReplayTour = () => startTour();
     window.addEventListener("nimbus:start-tour", onReplayTour);
@@ -243,6 +298,7 @@
       window.removeEventListener("blur", flushAll);
       window.removeEventListener("pagehide", flushAll);
       window.removeEventListener("beforeunload", flushAll);
+      window.removeEventListener("beforeunload", onBeforeUnloadWeb);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("nimbus:start-tour", onReplayTour);
     };
@@ -423,6 +479,10 @@
   {#if authChecked}
     <LoginGate />
   {/if}
+{:else if cloudGate}
+  <div class="cloud-gate">
+    <p>☁ Getting your flows from the cloud…</p>
+  </div>
 {:else if view === "flow" && store.round}
   <FlowView onexit={() => (view = "dashboard")} />
 {:else}
@@ -506,6 +566,15 @@
 {/if}
 
 <style>
+  .cloud-gate {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-dim);
+    font-size: 15px;
+  }
   .update-banner {
     position: fixed;
     top: 10px;

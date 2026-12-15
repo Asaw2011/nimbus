@@ -5,6 +5,8 @@
 
 import { invoke as ipcInvoke } from "./ipc";
 import { doing } from "./activity";
+import { idbGet, idbPut } from "$lib/web/idb";
+import { noteLocalWrite } from "$lib/web/syncHooks";
 
 const LS_PREFIX = "debate-flow:blob:";
 
@@ -41,8 +43,10 @@ export class RawJSON {
 
 export function saveBlob(name: string, value: unknown): Promise<void> {
   const json = value instanceof RawJSON ? value.text : doing("saving", () => JSON.stringify(value));
-  // Outside Tauri localStorage is the ONLY store, so it always gets the write.
-  if (!inTauri() || json.length <= LS_MAX_CHARS) {
+  // Small blobs are mirrored to localStorage for synchronous first-paint reads
+  // (loadBlobCached). Big ones go to the durable store only: on desktop the
+  // disk, on the web IndexedDB (src/lib/web/idb.ts).
+  if (json.length <= LS_MAX_CHARS) {
     try {
       localStorage.setItem(LS_PREFIX + name, json);
     } catch {
@@ -58,7 +62,10 @@ export function saveBlob(name: string, value: unknown): Promise<void> {
       console.error(`save_blob(${name}) failed:`, e),
     );
   }
-  return Promise.resolve();
+  return idbPut("blobs", name, json).then(
+    () => noteLocalWrite("blob", name),
+    (e) => console.error(`[web] save blob ${name} failed:`, e),
+  );
 }
 
 /**
@@ -73,12 +80,19 @@ export async function loadBlob<T>(name: string): Promise<T | null> {
     } catch {
       // not on disk yet - fall through to localStorage + migrate
     }
+  } else {
+    try {
+      const raw = await idbGet<string>("blobs", name);
+      if (raw !== undefined) return doing("reading_file", () => JSON.parse(raw) as T);
+    } catch {
+      // IndexedDB unavailable/corrupt - fall through to localStorage
+    }
   }
   try {
     const raw = localStorage.getItem(LS_PREFIX + name);
     if (raw !== null) {
       const value = JSON.parse(raw) as T;
-      if (inTauri()) saveBlob(name, value); // migrate old saves to disk
+      saveBlob(name, value); // migrate old saves to the durable store
       return value;
     }
   } catch {

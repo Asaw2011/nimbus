@@ -128,9 +128,13 @@
       <p class="pp-lead">Give this code to your partner. Waiting for them to join…</p>
       {#if session.pending}
         <div class="pp-req">
-          <div><strong>{session.pending.email}</strong> wants to join.</div>
+          {#if session.pending.back}
+            <div><strong>{session.pending.email}</strong> is still in this flow.</div>
+          {:else}
+            <div><strong>{session.pending.email}</strong> wants to join.</div>
+          {/if}
           <div class="pp-reqbtns">
-            <button class="pp-primary" onclick={() => session.accept()}>Accept</button>
+            <button class="pp-primary" onclick={() => session.accept()}>{session.pending.back ? "Reconnect" : "Accept"}</button>
             <button class="pp-btn" onclick={() => session.decline()}>Decline</button>
           </div>
         </div>

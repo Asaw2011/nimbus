@@ -63,7 +63,27 @@ function jobOf(cmd: string): Job | null {
   return null;
 }
 
+/**
+ * Web build: there is no Rust. The two library commands Doc Search, the
+ * content index and the smart tray rely on are answered from the files the
+ * user brought into this browser (src/lib/web/library.ts) - so all of that
+ * works unchanged, and still never touches the network. Anything else has no
+ * web meaning and fails the way a missing file would.
+ */
+async function webInvoke<T>(cmd: string, a: Record<string, unknown> = {}): Promise<T> {
+  const lib = await import("$lib/web/library");
+  if (cmd === "scan_library_roots") {
+    const roots = ((a.roots as string[]) ?? []).filter(lib.isWebPath);
+    return (await lib.listLibrary(roots)) as T;
+  }
+  if (cmd === "read_binary_file" && typeof a.path === "string" && lib.isWebPath(a.path)) {
+    return Array.from(await lib.readLibraryFile(a.path)) as T;
+  }
+  throw new Error(`${cmd} isn't available in the web version`);
+}
+
 async function raw<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!(typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)) return webInvoke<T>(cmd, args);
   const { invoke } = await import("@tauri-apps/api/core");
   const job = jobOf(cmd);
   if (!job) return invoke<T>(cmd, args);

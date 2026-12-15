@@ -35,6 +35,15 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.9",
+    headline: "Answer numbers keep your block names",
+    items: [
+      "With answer numbers on, your blocks keep their own names in the speech doc. The number goes on the [xxx] line instead (\"2AC1 [xxx] …\"), and a second block under the same number keeps its heading without a new number.",
+      "Naming a page in the New flow box works again. Pages no longer come out \"(untitled)\" when you press Enter.",
+      "If you close Nimbus while partner flowing and rejoin while your partner is still in the flow, Nimbus now says they're still there and offers Reconnect. Before, you waited on \"Waiting for them to join\" forever. Both sides' changes are kept.",
+    ],
+  },
+  {
     version: "1.8.8",
     headline: "Important update: partner flowing stays connected",
     important: "Fixes partner flowing cutting out mid-round. Make sure your partner updates too.",

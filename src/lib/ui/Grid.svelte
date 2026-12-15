@@ -8,6 +8,7 @@
   import GridCell from "./GridCell.svelte";
   import { guard } from "../model/crash";
   import { nodeChip, type DocNode } from "../docx/parse";
+  import { hasLibrary } from "$lib/platform";
 
   let {
     sheet,
@@ -266,7 +267,7 @@
       return;
     }
     // From Ctrl+K search: the same, reading the exact copy from the file.
-    if (node && payload.searchFile && "__TAURI_INTERNALS__" in window) {
+    if (node && payload.searchFile && hasLibrary()) {
       const sheetId = sheet.id;
       void smartKit.insertFromLibrary(sheetId, r, c, node, payload.searchFile, payload.searchMtime).then((ok) => {
         if (ok && store.activeSheetId === sheetId) store.cursor = { row: r, col: c };

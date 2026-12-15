@@ -63,6 +63,12 @@ function suggestName(round: Round): string {
  * Returns true on success, false if cancelled.
  */
 export async function saveToFile(round: Round): Promise<boolean> {
+  // Web build: a flow lives in the browser store, not a file, so Ctrl+S means
+  // "save now" - not a fresh download on every press. Save As still downloads.
+  if (!inTauri()) {
+    await store.saveNow();
+    return true;
+  }
   if (!round.filePath) return saveAs(round);
   return writeTo(round, round.filePath);
 }
@@ -311,7 +317,7 @@ export async function convertFlowFile(): Promise<string> {
 
 /** Open a .nimbus/.json flow file the user picks. */
 export async function openFromFile(): Promise<Round | null> {
-  if (!inTauri()) return null;
+  if (!inTauri()) return openFromFileWeb();
   const { open } = await import("@tauri-apps/plugin-dialog");
   const path = await open({
     multiple: false,
@@ -363,6 +369,37 @@ export async function openPath(path: string): Promise<Round | null> {
     }
 
     await saveRound(round); // mirror into app-data so it appears on the dashboard
+    return round;
+  } catch (e) {
+    console.error("open failed:", e);
+    return null;
+  }
+}
+
+/**
+ * Web build: pick a .nimbus / .xlsx / .json flow and bring it into the browser
+ * store. Same "never let a stale file overwrite newer work" rule as openPath -
+ * if this round is already here with a later `updatedAt`, the copy already
+ * here wins. A web round has no file path: it lives in IndexedDB.
+ */
+async function openFromFileWeb(): Promise<Round | null> {
+  const { pickFiles } = await import("$lib/web/files");
+  const [file] = await pickFiles(".nimbus,.xlsx,.json");
+  if (!file) return null;
+  try {
+    let round: Round;
+    if (file.name.toLowerCase().endsWith(".xlsx")) {
+      const arr = new Uint8Array(await file.arrayBuffer());
+      const { xlsxToRound } = await import("../xlsx/xlsx");
+      round = doing("excel", () => xlsxToRound(arr));
+    } else {
+      const text = await file.text();
+      round = doing("opening_flow", () => JSON.parse(text) as Round);
+    }
+    delete round.filePath;
+    const existing = await loadRound(round.id);
+    if (existing && (existing.updatedAt ?? 0) > (round.updatedAt ?? 0)) return existing;
+    await saveRound(round);
     return round;
   } catch (e) {
     console.error("open failed:", e);

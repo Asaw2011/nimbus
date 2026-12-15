@@ -15,6 +15,9 @@
   import { builtinTemplates } from "../model/templates";
   import { fileIndex } from "../search/file-index.svelte";
   import LibraryMarks from "$lib/search/LibraryMarks.svelte";
+  import WebLibrary from "$lib/web/WebLibrary.svelte";
+  import { isWeb } from "$lib/platform";
+  import { cloud } from "$lib/web/cloud.svelte";
   import {
     BUILTIN_SOUNDS,
     DEFAULT_SOUND,
@@ -241,6 +244,34 @@
     } finally {
       checkingUpdate = false;
     }
+  }
+
+  // Web: cloud saves + a sign-out that leaves nothing behind on a shared computer.
+  let signOutMsg = $state("");
+  async function doSyncNow() {
+    await cloud.syncNow();
+  }
+  async function doSignOut() {
+    if (!isWeb()) return void auth.signOut();
+    if (!cloud.live) {
+      // No cloud copy yet: signing out erases this browser's copy, which is
+      // the only one. Erasing is still right on a shared school computer.
+      const go = confirm(
+        "Cloud saves aren't switched on yet, so your flows and speech docs are only in this browser.\n\n" +
+          "Signing out ERASES them from this browser, so the next person on this computer can't see them.\n\nSign out and erase?",
+      );
+      if (go && (await cloud.signOutAndWipe(true))) location.reload();
+      return;
+    }
+    signOutMsg = "Saving to the cloud before signing out…";
+    const done = await cloud.signOutAndWipe();
+    if (done) return location.reload();
+    signOutMsg = "";
+    const go = confirm(
+      `${cloud.pending} recent ${cloud.pending === 1 ? "change hasn't" : "changes haven't"} reached the cloud yet ` +
+        "(no internet?). Signing out now erases them from this browser.\n\nSign out anyway?",
+    );
+    if (go && (await cloud.signOutAndWipe(true))) location.reload();
   }
 
   // Search library
@@ -1013,6 +1044,14 @@
     {#if q || tab === "library"}
     <section>
       <h3>Search library</h3>
+      {#if isWeb()}
+      <p class="hint">
+        Add your prep files. Nimbus indexes the .docx and .cmir files for Doc Search
+        ({combosLabel(settings.keymap.openDocSearch, settings.isMac)}), right here in your browser.
+      </p>
+      <WebLibrary />
+      {#if settings.libraryRoots.length > 0}<LibraryMarks />{/if}
+      {:else}
       <p class="hint">
         Add your prep folders. Nimbus indexes the .docx and .cmir files in them
         for Doc Search ({combosLabel(settings.keymap.openDocSearch, settings.isMac)}).
@@ -1066,6 +1105,7 @@
         <p class="hint" style="margin-top: 6px">No folders added yet.</p>
       {:else}
         <LibraryMarks />
+      {/if}
       {/if}
     </section>
     {/if}
@@ -1356,6 +1396,8 @@
     {/if}
 
     {#if q || tab === "backup"}
+    <!-- The web version is always the newest: nothing to check. -->
+    {#if !isWeb()}
     <section>
       <h3>Updates</h3>
       <div class="backup-row">
@@ -1367,15 +1409,52 @@
         <p class="backup-status">{updateStatus}</p>
       {/if}
     </section>
+    {/if}
+
+    {#if isWeb()}
+    <section>
+      <h3>Cloud saves</h3>
+      {#if !cloud.live}
+      <p class="hint">
+        Coming soon: your flows, speech docs and settings copied to your Nimbus account, so signing
+        in on any computer brings them back. For now, everything is saved in <b>this browser</b> only.
+      </p>
+      {:else}
+      <p class="hint">
+        Your flows, speech docs and settings are copied to your Nimbus account, so signing in on
+        any computer brings them back. Files you added to the search library are <b>never</b> uploaded.
+      </p>
+      <div class="backup-row">
+        <button class="chip" onclick={doSyncNow} disabled={cloud.status === "saving"}>Sync now</button>
+        <span class="lib-status">
+          {#if cloud.status === "saving"}Saving to the cloud…
+          {:else if cloud.status === "saved"}✓ Everything is saved to the cloud
+          {:else if cloud.pending > 0}{cloud.pending} {cloud.pending === 1 ? "change" : "changes"} waiting to upload
+          {:else}{cloud.detail || "Starting…"}{/if}
+        </span>
+      </div>
+      {/if}
+      {#if cloud.detail && cloud.status !== "saved" && cloud.status !== "saving"}
+        <p class="backup-status">{cloud.detail}</p>
+      {/if}
+      {#if cloud.quotaBytes > 0}
+        <p class="backup-status">
+          Using {(cloud.usedBytes / 1e6).toFixed(1)} MB of {Math.round(cloud.quotaBytes / 1048576)} MB.
+        </p>
+      {/if}
+    </section>
+    {/if}
 
     <section>
       <h3>Account</h3>
       <div class="backup-row">
-        <button class="chip" onclick={() => auth.signOut()}>Sign out</button>
+        <button class="chip" onclick={doSignOut}>Sign out</button>
       </div>
       <p class="backup-status">
         Signed in as {auth.email || "-"}. You'll need internet to sign back in.
+        {#if isWeb()}Signing out removes your flows, docs and added files from this browser{cloud.live ? " - they stay in your cloud." : ", and cloud saves aren't on yet."}{/if}
       </p>
+      {#if signOutMsg}<p class="backup-status lib-err">{signOutMsg}</p>{/if}
     </section>
 
     <section>

@@ -1,10 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" translate="no">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <!-- Nimbus has its own dark mode. Dark Reader restyling every card of a
+         big speech doc hung the web version (2026-12-14), so it stays off. -->
+    <meta name="darkreader-lock" />
+    <!-- Page translation rewrites the text out from under the editors. -->
+    <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Tauri + SvelteKit + Typescript App</title>
+    <title>Nimbus</title>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

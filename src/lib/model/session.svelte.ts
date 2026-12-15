@@ -514,6 +514,13 @@ export type SessionStatus =
 export interface JoinRequest {
   clientId: string;
   email: string;
+  /**
+   * Already in this room from before: a partner who stayed connected while
+   * the host closed Nimbus (or a tab) and rejoined. Their flow is live, so
+   * letting them back in merges cells both ways instead of sending a snapshot
+   * that would replace what they typed meanwhile.
+   */
+  back?: boolean;
 }
 
 /**
@@ -647,6 +654,8 @@ class SessionStore {
   /** Clients the host has already admitted. A repeat hello from one of these
    *  means they never got the flow, so we resend rather than re-prompting. */
   private admitted = new Set<string>();
+  /** Turned away; presence must not keep re-asking about them. */
+  private declined = new Set<string>();
   /** Guard so the guest answers the host's mirror with its own flow exactly
    *  once, even if the snapshot is re-sent after a reconnect. */
   private sentMine = false;
@@ -828,6 +837,15 @@ class SessionStore {
     this.admitted.add(req.clientId);
     this.peerEmail = req.email;
     this.myDocId = store.round.id;
+    if (req.back && this.mode === "shared") {
+      // Their flow is already this one. Go live, then trade cells both ways:
+      // our hello makes them resend theirs (what they typed while we were
+      // gone), and resendEverything sends ours. Nothing is replaced.
+      this.goLive();
+      this.ch?.broadcast("hello", { clientId: this.clientId, email: auth.email, rejoin: true, needSnapshot: false });
+      this.resendEverything();
+      return;
+    }
     this.sendSnapshot(req.clientId, this.mode === "separate" ? "mirror" : "adopt");
     this.goLive();
   }
@@ -835,7 +853,10 @@ class SessionStore {
   decline(): void {
     const req = this.pending;
     this.pending = null;
-    if (req) this.ch?.broadcast("declined", { to: req.clientId });
+    if (req) {
+      this.declined.add(req.clientId);
+      this.ch?.broadcast("declined", { to: req.clientId });
+    }
   }
 
   /** End the session. The flow stays exactly as it is, on both sides. */
@@ -861,6 +882,7 @@ class SessionStore {
     this.timer = this.ping = this.health = null;
     this.stopJoinRetry();
     this.admitted.clear();
+    this.declined.clear();
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.flush);
       window.removeEventListener("blur", this.flush);
@@ -965,6 +987,18 @@ class SessionStore {
           if (others.length) this.presenceSeen = true;
           if (others.length && !this.peerEmail) {
             this.peerEmail = String(others[0].meta.email ?? "your partner");
+          }
+          // A host who rejoined finds their partner still in the room. A
+          // partner who never left sends no hello (nothing told them we were
+          // gone), so without this both sides waited forever: "Waiting for
+          // them to join" here, "connected" there (2026-12-14, web tab that
+          // froze and was reopened; the same happens when a desktop host
+          // restarts). Works with partners on older builds too: all they need
+          // is the hello that accept() sends. Still asked, never automatic:
+          // the prompt is what keeps a stranger with the code out.
+          if (this.role === "host" && this.status === "hosting" && !this.pending) {
+            const g = others.find((p) => p.meta.role === "guest" && !this.declined.has(p.key));
+            if (g) this.pending = { clientId: g.key, email: String(g.meta.email ?? "your partner"), back: true };
           }
         },
       },
@@ -1317,7 +1351,9 @@ class SessionStore {
           if (p.needSnapshot) this.sendSnapshot(req.clientId);
           return;
         }
-        this.pending = req;
+        // A partner who still has the flow (a reconnect, not a first join)
+        // is let back in by merging, not by replacing their flow.
+        this.pending = p.rejoin === true && p.needSnapshot === false ? { ...req, back: true } : req;
         return;
       }
       case "declined":

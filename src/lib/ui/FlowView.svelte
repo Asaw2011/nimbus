@@ -618,7 +618,21 @@
   }
 
   async function openDocx() {
-    if (!("__TAURI_INTERNALS__" in window)) return;
+    if (!("__TAURI_INTERNALS__" in window)) {
+      // Web build: the browser's picker hands over bytes, never a path.
+      const { pickFiles } = await import("$lib/web/files");
+      const [file] = await pickFiles(".docx");
+      if (!file) return;
+      try {
+        docStatus = "Opening…";
+        await openDocxBytes(file.name, await file.arrayBuffer());
+      } catch (err) {
+        console.error("open docx failed", err);
+        docStatus = "Couldn't open that .docx";
+        setTimeout(() => (docStatus = ""), 2500);
+      }
+      return;
+    }
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({ multiple: false, filters: [{ name: "Word Document", extensions: ["docx"] }] });
@@ -996,8 +1010,8 @@
     const text = cell.text?.trim();
     if (cell.items?.length) {
       const out: DocOp[] = [];
-      // `bare`: a numbered answer - its "1NC1" heading replaces the block's own
-      // header, so only what's under the header goes (Adam).
+      // `bare`: a numbered answer - the header goes out separately (see
+      // answerOps), so only what's under it goes here.
       if (text && !bare) {
         // Header only - its child cards live in `items`, don't duplicate them.
         out.push({ node: cell.card ? { ...(cell.card as DocNode), children: [] } : stubNode(text, { level: CHIP_LEVEL[cell.chip ?? ""] ?? 3 }) });
@@ -1027,21 +1041,52 @@
   }
 
   // ── answer numbers ────────────────────────────────────────────────
-  // With the setting on, your 2AC / 2NC / 1NR answers go to the doc under the
-  // number of the argument they answer, in number order:
-  //   2AC 2-3                      ← Block heading
-  //   [xxx] <what you flowed>      ← analytic, Adam's format
+  // With the setting on, your 2AC / 2NC / 1NR answers go to the doc in number
+  // order, each block keeping its OWN name, with the number on the [xxx] line:
+  //   Link---Single Payer          ← the block's own heading, untouched
+  //   2AC1 [xxx] <what you flowed> ← analytic, Adam's format
   //   <the answer>
+  // A second block under the same number keeps its heading and gets no number
+  // line: it's still 2AC1. (Until 2026-12-14 the number REPLACED the block's
+  // name - "2AC1" as the heading - which Adam asked to undo.)
   // With it off - or on any other column - every send is exactly as before.
 
-  /** Heading + "[xxx]" line for one numbered answer. The "what they said" is
-   *  the argument this row answers - your lane first, else your partner's. */
-  function answerHeadOps(sheet: Sheet, row: number, col: number, prefix: string, span: Span): DocOp[] {
+  /** "2AC1 [xxx] <what they said>". "What they said" is the argument this row
+   *  answers - your lane first, else your partner's. */
+  function answerLineOp(sheet: Sheet, row: number, col: number, prefix: string, span: Span): DocOp {
     const said = argBeingAnswered(sheet, row, col).text.replace(/\s+/g, " ").trim();
-    return [
-      { node: stubNode(spanHeading(prefix, span), { level: 3 }) },
-      { node: stubNode(said ? `[xxx] ${said}` : "[xxx]", { analytic: true }) },
-    ];
+    const no = spanHeading(prefix, span);
+    return { node: stubNode(said ? `${no} [xxx] ${said}` : `${no} [xxx]`, { analytic: true }) };
+  }
+
+  /** The block header a cell brings with it (a block's own name), or null. */
+  function blockHeadOp(cell: Cell | undefined): DocOp | null {
+    const text = cell?.text?.trim();
+    if (!cell?.items?.length || !text) return null;
+    return { node: cell.card ? { ...(cell.card as DocNode), children: [] } : stubNode(text, { level: CHIP_LEVEL[cell.chip ?? ""] ?? 3 }) };
+  }
+
+  /** One numbered answer's rows. Every block keeps its header; the first one
+   *  gets the number line under it. A first cell with no block of its own (a
+   *  typed analytic, a lone card) gets the "AT:" block an unnumbered send
+   *  would, or the bare number when there is no argument to name. */
+  function answerOps(sheet: Sheet, rows: number[], col: number, prefix: string, span: Span, saidRow: number): DocOp[] {
+    const ops: DocOp[] = [];
+    rows.forEach((r, i) => {
+      const cell = sheet.rows[r]?.cells[col];
+      const head = blockHeadOp(cell);
+      if (i === 0) {
+        if (head) ops.push(head);
+        else {
+          const answered = argBeingAnswered(sheet, saidRow, col);
+          const title = answered.text ? atHeader(answered, speechAbbr(col)) : spanHeading(prefix, span);
+          ops.push({ node: stubNode(title, { level: 3 }) });
+        }
+        ops.push(answerLineOp(sheet, saidRow, col, prefix, span));
+      } else if (head) ops.push(head);
+      ops.push(...cellDocOps(cell, undefined, true));
+    });
+    return ops;
   }
 
   /** A whole numbered column, in number order - null when it isn't numbered.
@@ -1054,11 +1099,8 @@
       // The "[xxx]" line comes from the first of the answer's rows that faces
       // an argument - an answer's first cell can sit on a row with none.
       const said = g.rows.find((r) => argBeingAnswered(sheet, r, col).text) ?? g.rows[0];
-      if (g.span) ops.push(...answerHeadOps(sheet, said, col, prefix, g.span));
-      for (const r of g.rows) {
-        const cell = sheet.rows[r]?.cells[col];
-        ops.push(...(g.span ? cellDocOps(cell, undefined, true) : cellDocOps(cell, { sheet, row: r, col })));
-      }
+      if (g.span) ops.push(...answerOps(sheet, g.rows, col, prefix, g.span, said));
+      else for (const r of g.rows) ops.push(...cellDocOps(sheet.rows[r]?.cells[col], { sheet, row: r, col }));
     }
     return ops;
   }
@@ -1071,7 +1113,9 @@
     const span = prefix && cellFilled(cell) ? parseNo(cell?.answerNo) : null;
     if (!prefix || !span) return cellDocOps(cell, { sheet, row, col });
     const first = sheet.rows.findIndex((r) => cellFilled(r.cells[col]) && r.cells[col].answerNo === cell?.answerNo);
-    return [...(first === row ? answerHeadOps(sheet, row, col, prefix, span) : []), ...cellDocOps(cell, undefined, true)];
+    if (first === row) return answerOps(sheet, [row], col, prefix, span, row);
+    const head = blockHeadOp(cell);
+    return [...(head ? [head] : []), ...cellDocOps(cell, undefined, true)];
   }
 
 
@@ -2263,7 +2307,7 @@
     <!-- A partner asking to be let in must be seen even with the panel shut. -->
     {#if session.pending && !showPartner}
       <button class="join-toast" onclick={() => (showPartner = true)}>
-        <strong>{session.pending.email}</strong> wants to join your flow - review
+        <strong>{session.pending.email}</strong> {session.pending.back ? "is still in this flow - reconnect" : "wants to join your flow - review"}
       </button>
     {/if}
     {#if docShare.offers.length || docShare.notice}

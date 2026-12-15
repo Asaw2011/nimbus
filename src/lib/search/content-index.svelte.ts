@@ -27,6 +27,7 @@ import { saveBlob, loadBlob, loadBlobCached } from "$lib/model/blobs";
 import { fileIndex, readLibBytes, type LibFile } from "./file-index.svelte";
 import { extractSpeechDocHeadings } from "$lib/docx/cmir";
 import { doing } from "$lib/model/activity";
+import { hasLibrary } from "$lib/platform";
 
 interface ContentDoc {
   path: string;
@@ -74,7 +75,7 @@ class ContentIndexStore {
     if (cached?.docs) this.apply(cached);
     // The index can exceed the localStorage quota (many docs) and then live only
     // on disk - load that async so we don't needlessly re-parse everything.
-    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    if (hasLibrary()) {
       void loadBlob<{ docs: ContentDoc[]; builtAt: number }>(BLOB).then((disk) => {
         if (disk?.docs && (disk.builtAt ?? 0) >= this.builtAt) this.apply(disk);
       });
@@ -136,7 +137,7 @@ class ContentIndexStore {
    */
   async build(force = false, includeOffline = false): Promise<void> {
     if (this.building) return;
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (!hasLibrary()) return;
     this.building = true;
     this.cancel = false;
     this.stopped = false;

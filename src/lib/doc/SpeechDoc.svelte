@@ -934,6 +934,12 @@
     mountEl!.appendChild(holder);
     return new EditorView(holder, {
       state,
+      // Writing-checker extensions (Grammarly) read every word of a page they
+      // can edit. A whole speech doc is megabytes of cards: in the web
+      // version, dropping in a 2 MB file hung Chrome for minutes while
+      // Grammarly worked through it (2026-12-14). The desktop app has no
+      // extensions; this only matters in a browser.
+      attributes: { "data-gramm": "false", "data-gramm_editor": "false", "data-enable-grammarly": "false" },
       // Your partner's doc is on its way: no typing into the blank before it.
       editable: () => {
         const p = currentDocId ? docShare.parties.get(currentDocId) : undefined;

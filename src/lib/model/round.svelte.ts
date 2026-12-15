@@ -903,6 +903,7 @@ class RoundStore {
     this.mutate(
       () => {
         const cell = sheet.rows[row].cells[col];
+        const was = cell.text ?? "";
         if (underlines) {
           if (underlines.length) cell.underlines = underlines;
           else delete cell.underlines;
@@ -921,7 +922,12 @@ class RoundStore {
         // LABEL cell: the first cell of the sheet's start column names the
         // sheet, so offs auto-label as you flow the 1NC. The title tracks the
         // cell exactly - clearing the cell clears the name too.
-        if (row === 0 && col === sheet.startCol) {
+        //
+        // ⚠ Only when the cell's text CHANGED. A new page is named in the New
+        // flow dialog while this cell is still empty, and the cursor lands on
+        // it; Enter committing that untouched empty cell wiped the name, so
+        // every page came out "(untitled)" (2026-12-14).
+        if (row === 0 && col === sheet.startCol && text !== was) {
           sheet.title = text.trim();
         }
       },

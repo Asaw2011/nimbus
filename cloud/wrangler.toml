@@ -1,0 +1,29 @@
+# Nimbus cloud saves (web version). Cloudflare Worker + one R2 bucket.
+#
+# Deploy: `npx wrangler deploy` from this folder, signed in to the Cloudflare
+# account that owns the Nimbus domain, after `npx wrangler r2 bucket create
+# nimbus-cloud`. Nothing here is secret - the Supabase URL and publishable key
+# are already compiled into every Nimbus build.
+#
+# What is stored: each user's flows, speech docs and settings, gzipped by the
+# app, under u/<their account id>/. NEVER library files - the app does not send
+# them (src/lib/web/cloud.svelte.ts keeps an allowlist), and nothing here asks.
+
+name = "nimbus-cloud"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+routes = [{ pattern = "cloud.nimbusdebate.com", custom_domain = true }]
+
+[vars]
+# THE EMERGENCY SWITCH. "off" refuses every request; the app keeps working and
+# keeps everything in the browser until it is back on.
+CLOUD_MODE = "on"
+SUPABASE_URL = "https://oovgzakdweswenhohgwh.supabase.co"
+SUPABASE_KEY = "sb_publishable_4xgCsUBklrsJUOspF4a6VA_maYxtlHg"
+# Per-user cap, so one account can't run up the bill.
+QUOTA_MB = "500"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "nimbus-cloud"

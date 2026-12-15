@@ -1,0 +1,18 @@
+# The web version of Nimbus at app.nimbusdebate.com: the static build served
+# by Cloudflare (a Worker with static assets, no code of its own).
+#
+# Deploy from the repo root:
+#   npm run build:web
+#   npx wrangler deploy --config web-host/wrangler.toml
+# with CLOUDFLARE_ACCOUNT_ID set to the account that owns nimbusdebate.com.
+# build/_headers (scripts/web-headers.mjs) carries the network lock (CSP).
+
+name = "nimbus-web"
+compatibility_date = "2025-09-01"
+workers_dev = false
+routes = [{ pattern = "app.nimbusdebate.com", custom_domain = true }]
+
+[assets]
+directory = "../build"
+# One page app: any path loads index.html and the app routes itself.
+not_found_handling = "single-page-application"

@@ -1,0 +1,16 @@
+{
+  "name": "nimbus-cloud",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cloud saves for the Nimbus web version: Cloudflare Worker + R2. Flows, speech docs and settings only - never library files.",
+  "scripts": {
+    "dev": "wrangler dev --port 8790",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260921.1",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.137.0"
+  }
+}

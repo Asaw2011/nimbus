@@ -19,6 +19,7 @@ import { parseSpeechDoc } from "$lib/docx/cmir";
 import { cmDocFromBytes, extractCMNodes, type CMDoc } from "$lib/docx/cmExact";
 import { loadBlob, saveBlob } from "$lib/model/blobs";
 import { doing } from "$lib/model/activity";
+import { hasLibrary } from "$lib/platform";
 import { store } from "$lib/model/round.svelte";
 import { fileIndex } from "$lib/search/file-index.svelte";
 import type { Cell, Round, Sheet, Side, Speech } from "$lib/model/types";
@@ -454,7 +455,7 @@ class SmartKit {
    * opens and after every library rescan (window focus).
    */
   refreshFromDisk(): void {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    if (!hasLibrary()) return;
     const idx = fileIndex.files;
     if (!idx.length) return;
     const lookup = (name: string) => {
@@ -534,7 +535,7 @@ class SmartKit {
   /** Start reading every kit file's CardMirror doc in the background, one at a
    *  time, so the first insert from each is instant. */
   prewarmExact(): void {
-    if (!("__TAURI_INTERNALS__" in window)) return;
+    if (!hasLibrary()) return;
     const keys = this.all.map((f) => f.key).filter((k) => !this.cmDocs.has(k) && !k.startsWith("mem:"));
     void keys.reduce<Promise<unknown>>((chain, k) => chain.then(() => this.cmDocFor(k)), Promise.resolve());
   }
@@ -627,7 +628,7 @@ class SmartKit {
       const hits = fileIndex.files.filter(
         (f) => f.ext === ext && f.name.toLowerCase() === stem && f.size === file.size,
       );
-      if (hits.length === 1 && "__TAURI_INTERNALS__" in window) {
+      if (hits.length === 1 && hasLibrary()) {
         await this.addPaths([hits[0].path]);
         continue;
       }
