@@ -814,41 +814,49 @@
     {/if}
 
     {#if q || tab === "keyboard"}
+    <!-- The row count sits in the label of the keybind that uses it. Both
+         directions share one number. -->
+    {#snippet countLabel(before: string, after: string, value: number, set: (n: number) => void)}
+      <span class="count-label">
+        {before}
+        <input
+          type="number"
+          min="2"
+          max="50"
+          {value}
+          aria-label="{before} how many {after}"
+          title="How many rows (2 to 50)"
+          onchange={(e) => {
+            const el = e.currentTarget;
+            set(el.valueAsNumber);
+            // Out of range snaps back to the nearest allowed number.
+            el.value = String(before === "Insert" ? settings.bulkRows : settings.jumpRows);
+          }}
+        />
+        {after}
+      </span>
+    {/snippet}
     <section>
       <h3>Keybinds</h3>
       <p class="hint">
         Click +, then press the new keys. Esc cancels. Enter, Tab and the arrow
         keys can't be changed.
       </p>
-      <div class="row">
-        <label for="bulk-rows">Bulk insert count ({combosLabel(settings.keymap.insertRow3Below, settings.isMac)})</label>
-        <input
-          id="bulk-rows"
-          class="num-field"
-          type="number"
-          min="2"
-          max="50"
-          value={settings.bulkRows}
-          onchange={(e) => settings.setBulkRows((e.currentTarget as HTMLInputElement).valueAsNumber)}
-        />
-      </div>
-      <div class="row">
-        <label for="jump-rows">Row jump distance (PgUp / PgDn)</label>
-        <input
-          id="jump-rows"
-          class="num-field"
-          type="number"
-          min="2"
-          max="50"
-          value={settings.jumpRows}
-          onchange={(e) => settings.setJumpRows((e.currentTarget as HTMLInputElement).valueAsNumber)}
-        />
-      </div>
       {#each ACTION_GROUPS as group (group.title)}
         <div class="kb-group-title">{group.title}</div>
         {#each group.actions as action (action)}
           <div class="row">
-            {actionLabel(action, settings.bulkRows, settings.jumpRows)}
+            {#if action === "insertRow3Below"}
+              {@render countLabel("Insert", "rows below", settings.bulkRows, (n) => settings.setBulkRows(n))}
+            {:else if action === "insertRow3Above"}
+              {@render countLabel("Insert", "rows above", settings.bulkRows, (n) => settings.setBulkRows(n))}
+            {:else if action === "jumpRowsUp"}
+              {@render countLabel("Jump up", "rows", settings.jumpRows, (n) => settings.setJumpRows(n))}
+            {:else if action === "jumpRowsDown"}
+              {@render countLabel("Jump down", "rows", settings.jumpRows, (n) => settings.setJumpRows(n))}
+            {:else}
+              {actionLabel(action, settings.bulkRows, settings.jumpRows)}
+            {/if}
             <span class="binds">
               {#each settings.keymap[action] ?? [] as combo, bi (bi)}
                 <span class="bind-chip">
@@ -1659,6 +1667,8 @@
   }
   .row input[type="number"] { width: 70px; }
   .panel select:focus, .row input[type="number"]:focus { outline: none; border-color: var(--accent); }
+  .count-label { display: inline-flex; align-items: center; gap: 6px; }
+  .row .count-label input[type="number"] { width: 56px; padding: 2px 4px 2px 8px; }
   .hint-inline { font-size: 12px; color: var(--text-dim); }
   .speech-edit { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .speech-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
@@ -1771,7 +1781,6 @@
     padding-bottom: 4px;
     border-bottom: 1px solid var(--border);
   }
-  .kb-group-title:first-of-type { margin-top: 4px; }
   .inline {
     display: flex;
     align-items: center;

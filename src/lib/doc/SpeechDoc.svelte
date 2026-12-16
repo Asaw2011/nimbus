@@ -78,6 +78,7 @@
     onTilde = null,
     onTildeCursor = null,
     onToFlow = null,
+    onsaved = null,
   }: {
     onchange?: (() => void) | null;
     initialDoc?: unknown;
@@ -98,6 +99,8 @@
     onTildeCursor?: ((cmNodes: unknown[]) => void) | null;
     /** Doc → flow (Alt+Z): the tag(s) you're on, as flow lines. */
     onToFlow?: ((lines: FlowLine[]) => void) | null;
+    /** The doc was saved as a .docx called `name`: its tab takes that name. */
+    onsaved?: ((docId: string, name: string) => void) | null;
   } = $props();
 
   // Shared by the pinch action and the Ctrl +/-/0 keyboard fallback so both
@@ -2756,6 +2759,8 @@
    *  through the OS save dialog (or a browser download in web builds). */
   async function saveDocx(doc: PMNode, defaultName: string) {
     if (!view) return;
+    const id = docId; // you can switch tabs while the save dialog is up
+    let savedAs = defaultName;
     try {
       const { toDocx } = await import("$lib/cardmirror");
       const bytes = await toDocx(bakeNumbers(doc));
@@ -2768,6 +2773,7 @@
         if (!path) return;
         const { invoke } = await import("$lib/model/ipc");
         await invoke("write_binary_file", { path, bytes: Array.from(bytes) });
+        savedAs = path.split(/[\\/]/).pop() || defaultName;
       } else {
         const blob = new Blob([bytes as BlobPart], {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -2778,6 +2784,10 @@
         URL.revokeObjectURL(url);
       }
       flash("Saved ✓");
+      // A copy's own prefix isn't part of the name, or the next copy would be
+      // SEND_SEND_.
+      const name = savedAs.replace(/\.docx$/i, "").replace(/^(SEND|MARKED)_/, "").trim();
+      if (id && name && name !== safeDocName()) onsaved?.(id, name);
     } catch (err) {
       flash("Export failed");
       console.error(err);

@@ -685,6 +685,19 @@
     return () => un?.();
   });
 
+  // A popped-out doc saved under a new name: its tab lives here.
+  $effect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let un: (() => void) | undefined;
+    (async () => {
+      const { listen } = await import("@tauri-apps/api/event");
+      un = await listen<{ id: string; name: string }>("nimbus:doc-renamed", (e) => {
+        docsStore.rename(e.payload.id, e.payload.name);
+      });
+    })();
+    return () => un?.();
+  });
+
   // CardMirror → flow: the Nimbus plugin's "Nimbus: send to flow" (Alt+Z in
   // CardMirror) posts CardMirror's own extractSelection() items to our local
   // flow-app server (flowapp.rs /flow), which hands them here. Each tag /
@@ -2206,6 +2219,7 @@
                   onTilde={docsStore.activeId !== docsStore.speechDocId ? (nodes) => void routeToSpeech(nodes) : null}
                   onTildeCursor={docsStore.activeId !== docsStore.speechDocId ? (nodes) => void routeToSpeech(nodes, true) : null}
                   onToFlow={linesToFlow}
+                  onsaved={(id, name) => docsStore.rename(id, name)}
                 />
               {/key}
             {/if}

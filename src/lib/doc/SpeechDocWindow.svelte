@@ -15,10 +15,11 @@
     typeof location !== "undefined"
       ? new URLSearchParams(location.search).get("docid") ?? ""
       : "";
-  const docName =
+  let docName = $state(
     typeof location !== "undefined"
       ? new URLSearchParams(location.search).get("name") ?? ""
-      : "";
+      : "",
+  );
 
   let docRef = $state<{
     getDocJSON(): unknown;
@@ -91,6 +92,15 @@
     await getCurrentWindow().close();
   }
 
+  /** Saved under a new name: this window and the doc's tab both take it. */
+  async function renamed(id: string, name: string) {
+    docName = name;
+    const { emit } = await import("@tauri-apps/api/event");
+    await emit("nimbus:doc-renamed", { id, name });
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setTitle(`Nimbus - ${name}`);
+  }
+
   // ` / ~ from this (source) doc sends the current card to the MAIN speech doc.
   async function sendToSpeech(nodes: unknown[]) {
     if (!nodes.length) return;
@@ -119,7 +129,7 @@
   </div>
   {#if ready}
     <div class="window-body">
-      <SpeechDoc bind:this={docRef} initialDoc={initial} {docId} {docName} onchange={onDocChange} poppedOut onTilde={sendToSpeech} onTildeCursor={sendToSpeechCursor} />
+      <SpeechDoc bind:this={docRef} initialDoc={initial} {docId} {docName} onchange={onDocChange} poppedOut onTilde={sendToSpeech} onTildeCursor={sendToSpeechCursor} onsaved={renamed} />
     </div>
   {/if}
 

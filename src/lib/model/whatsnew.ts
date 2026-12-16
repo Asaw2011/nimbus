@@ -35,6 +35,11 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.11",
+    headline: "UI updates",
+    items: ["Small UI updates and fixes."],
+  },
+  {
     version: "1.8.10",
     headline: "Keys in the speech doc leave your flow alone",
     items: [
