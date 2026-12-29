@@ -36,6 +36,7 @@
   import Manual from "./Manual.svelte";
   import JudgeSearch from "./JudgeSearch.svelte";
   import Icon from "./Icon.svelte";
+  import FormatPicker from "./FormatPicker.svelte";
   import { APP_VERSION } from "../model/minversion";
   import { doing, mark } from "../model/activity";
 
@@ -894,29 +895,14 @@
       <!-- Start a flow: format, one big button, then who's flowing. No card -
            the home screen's first action sits right on the page. -->
       <section class="start-area" aria-label="Start a new flow">
-        <!-- The visible text is the format's name; the real <select> sits on top
-             of it, transparent, so it opens natively but sizes to the name. -->
-        <label class="format-line" title="Format for the new flow">
-          <span class="format-name">{templateChoices.find((c) => c.id === settings.selectedTemplateId)?.name ?? "Format"}</span>
-          <span class="format-chev" aria-hidden="true"><Icon name="chevron" size="14" /></span>
-          <select
-            class="format-select"
-            value={settings.selectedTemplateId}
-            aria-label="Format for the new flow"
-            onchange={(e) => settings.selectTemplate(e.currentTarget.value)}
-          >
-            {#each templateChoices as c (c.id)}
-              <option value={c.id}>{c.name}{c.custom ? " (custom)" : ""}</option>
-            {/each}
-          </select>
-        </label>
+        <FormatPicker choices={templateChoices} value={settings.selectedTemplateId} onpick={(id) => settings.selectTemplate(id)} />
 
         {#if choosing?.home}
           {@render sidePicker()}
         {:else}
           <button class="start" onclick={startFlowing}>Start flowing</button>
         {/if}
-        <button class="view-flows" onclick={() => goTo("flows")} title="Your tournaments and recent flows (F)"><Icon name="folder" size="15" /> View flows</button>
+        <button class="view-flows" onclick={() => goTo("flows")} title="Your tournaments and recent flows (F)">View flows</button>
 
         <div class="quick">
           <button class="quick-link" onclick={openFlowFile} title="Open a .nimbus or Excel flow">Open a flow</button>
@@ -943,7 +929,6 @@
         ondragstart={(e) => { draggingFlow = file; e.dataTransfer?.setData('text/plain', file.path); }}
         ondragend={() => { draggingFlow = null; dragOver = null; }}
       >
-        <span class="row-ic"><Icon name="doc" size="15" /></span>
         {#if renamingKey === file.path}
           <!-- svelte-ignore a11y_autofocus -->
           <input class="rename-input" bind:value={renameText} autofocus
@@ -1164,7 +1149,6 @@
             ondragstart={(e) => { draggingRoundId = r.id; e.dataTransfer?.setData('text/plain', r.id); }}
             ondragend={() => { draggingRoundId = null; dragOver = null; }}
           >
-            <span class="row-ic"><Icon name="doc" size="15" /></span>
             {#if renamingKey === r.id}
               <!-- svelte-ignore a11y_autofocus -->
               <input class="rename-input" bind:value={renameText} autofocus
@@ -1320,24 +1304,6 @@
     display: flex; flex-direction: column; align-items: center; gap: 14px;
     padding: 6px 0 4px;
   }
-  .format-line { display: inline-flex; align-items: center; }
-  /* Just the format's name, clickable - no label, no field box. */
-  .format-line {
-    position: relative; cursor: pointer;
-    padding: 4px 8px 4px 10px; border-radius: 8px;
-    color: var(--text); font-size: 14px; font-weight: 650;
-    gap: 4px; transition: color 0.12s, background 0.12s;
-  }
-  .format-chev { display: inline-flex; color: var(--text-dim); transform: rotate(90deg); transition: color 0.12s; }
-  .format-line:hover, .format-line:focus-within {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 7%, transparent);
-  }
-  .format-line:hover .format-chev, .format-line:focus-within .format-chev { color: var(--accent); }
-  .format-select {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    opacity: 0; cursor: pointer; font-size: 14px; border: none;
-  }
   .start {
     width: 100%; max-width: 360px; padding: 13px; border: none; border-radius: 12px;
     background: var(--accent); color: #fff; font-size: 15px; font-weight: 650;
@@ -1349,7 +1315,6 @@
 
   /* Second to Start flowing: same shape, outlined. */
   .view-flows {
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
     width: 100%; max-width: 360px; box-sizing: border-box; padding: 11px; border-radius: 12px;
     background: var(--panel); border: 1px solid var(--border); color: var(--text);
     font-size: 14px; font-weight: 650; font-family: inherit; cursor: pointer;
