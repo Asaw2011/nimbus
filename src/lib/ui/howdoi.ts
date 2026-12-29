@@ -410,8 +410,8 @@ export const HOWTOS: HowTo[] = [
   {
     id: "tournaments",
     title: "Organize flows into tournaments",
-    words: "tournament folder organize dropbox link folder home dashboard",
-    body: "On the home screen a tournament is a real folder. Make one, or link an existing folder (Dropbox is fine) and every flow inside it shows up - including per-round subfolders.",
+    words: "view flows recent find tournament folder organize dropbox link folder home dashboard",
+    body: "Click View flows on the home screen (or press F). There, a tournament is a real folder. Make one, or link an existing folder (Dropbox is fine) and every flow inside it shows up - including per-round subfolders.",
     manual: "tournaments",
   },
   {

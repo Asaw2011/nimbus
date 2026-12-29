@@ -74,16 +74,16 @@
     // Capture phase so it sees the hover before anything can stop propagation.
     document.addEventListener("mouseover", onOver, true);
     document.addEventListener("mouseout", onOut, true);
-    // A click, scroll or window blur dismisses at once - a bubble left hanging
+    // A click, key press, scroll or window blur dismisses at once - a bubble left hanging
     // over a menu you just opened is worse than no bubble.
     const dismiss = () => hide();
-    document.addEventListener("mousedown", dismiss, true);
+    document.addEventListener("mousedown", dismiss, true); document.addEventListener("keydown", dismiss, true);
     window.addEventListener("scroll", dismiss, true);
     window.addEventListener("blur", dismiss);
     return () => {
       document.removeEventListener("mouseover", onOver, true);
       document.removeEventListener("mouseout", onOut, true);
-      document.removeEventListener("mousedown", dismiss, true);
+      document.removeEventListener("mousedown", dismiss, true); document.removeEventListener("keydown", dismiss, true);
       window.removeEventListener("scroll", dismiss, true);
       window.removeEventListener("blur", dismiss);
       restore();

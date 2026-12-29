@@ -17,6 +17,9 @@
   /** The one-time setup in onMount (home folder, migrations, examples) has run
    *  this session; later mounts only rescan. */
   let setupDone = false;
+  /** Which half of the home screen was up, so leaving a flow opened from the
+   *  list lands back on the list. Every launch starts on Start flowing. */
+  let lastPage: "start" | "flows" = "start";
 </script>
 
 <script lang="ts">
@@ -39,6 +42,16 @@
   let { onopen }: { onopen: () => void } = $props();
 
   const version = APP_VERSION;
+  /** The home screen is two pages: "start" (Start flowing) and "flows" (the
+   *  tournaments and recent flows), behind the View flows button. */
+  let page = $state<"start" | "flows">(lastPage);
+  let contentEl = $state<HTMLDivElement>();
+  function goTo(to: "start" | "flows") {
+    choosing = null;
+    status = "";
+    page = lastPage = to;
+    if (contentEl) contentEl.scrollTop = 0;
+  }
   let showManual = $state(false);
   let showJudges = $state(false);
 
@@ -139,6 +152,7 @@
     if (!choosing) partnerStep = false;
   });
   function startFlowing() {
+    if (page !== "start") goTo("start");
     choosing = { home: true };
   }
   function pickSide(side: Side) {
@@ -774,6 +788,9 @@
     return fmtDate(t);
   }
 
+  /** A panel is covering the home screen; Escape belongs to it, not to us. */
+  const overlayOpen = $derived(showSettings || showManual || showJudges);
+
   // Single-key shortcuts, echoing the key badges shown in the menu. Ignored
   // while typing (inline renames, tournament name) or with a modifier held.
   function onKey(e: KeyboardEvent) {
@@ -798,6 +815,8 @@
     }
     switch (e.key.toLowerCase()) {
       case "n": e.preventDefault(); startFlowing(); break;
+      case "f": if (!overlayOpen) { e.preventDefault(); goTo("flows"); } break;
+      case "escape": if (page === "flows" && !overlayOpen) { e.preventDefault(); goTo("start"); } break;
       case "o": e.preventDefault(); void openFlowFile(); break;
       case "c": if (!converting) { e.preventDefault(); void convert(); } break;
       case "s": e.preventDefault(); showSettings = true; break;
@@ -843,16 +862,22 @@
       {@render sidePicker()}
     </div>
   {/if}
+  {#if page === "flows"}
+    <div class="corner left">
+      <button class="icon-btn back-btn" onclick={() => goTo("start")} title="Back to Start flowing (Esc)"><span class="back-chev"><Icon name="chevron" size="14" /></span>Start flowing</button>
+    </div>
+  {/if}
   <!-- Settings + Manual, pinned top-right like the flow view's icon buttons. -->
   <div class="corner">
     <button class="icon-btn" onclick={() => (showJudges = true)} title="Search judges and notes"><Icon name="users" /><span class="btn-lbl">Judges</span></button>
     <button class="icon-btn" onclick={() => openSettings()} title="Settings (S)"><Icon name="settings" /><span class="btn-lbl">Settings</span></button>
     <button class="icon-btn" onclick={() => (showManual = true)} title="Manual (?)"><Icon name="book" /><span class="btn-lbl">Manual</span></button>
   </div>
-  <div class="content">
+  <div class="content" bind:this={contentEl}>
+    {#if page === "start"}
     <!-- hero -->
-    <!-- The name and the way in, centred in the window; tournaments and
-         recent flows sit below, past the hairline. -->
+    <!-- The name and the way in, centred in the window. Tournaments and recent
+         flows are their own page, behind View flows. -->
     <div class="top">
     <header class="hero">
       <div class="logo-stage">
@@ -891,18 +916,18 @@
         {:else}
           <button class="start" onclick={startFlowing}>Start flowing</button>
         {/if}
+        <button class="view-flows" onclick={() => goTo("flows")} title="Your tournaments and recent flows (F)"><Icon name="folder" size="15" /> View flows</button>
 
         <div class="quick">
           <button class="quick-link" onclick={openFlowFile} title="Open a .nimbus or Excel flow">Open a flow</button>
           <span class="quick-dot" aria-hidden="true">·</span>
           <button class="quick-link" onclick={convert} disabled={converting}>{converting ? "Converting…" : "Convert"}</button>
         </div>
+        {#if status}<p class="status">{status}</p>{/if}
       </section>
     </div>
-
+    {:else}
     <div class="panel">
-
-
     {#if status}<p class="status">{status}</p>{/if}
 
     <!-- One flow row, shared by the home library and every tournament folder. -->
@@ -1161,6 +1186,7 @@
       </div>
     {/if}
     </div>
+    {/if}
   </div>
 </div>
 
@@ -1200,6 +1226,13 @@
     position: absolute; top: 12px; right: 14px; z-index: 5;
     display: flex; gap: 6px;
   }
+  .corner.left { right: auto; left: 14px; }
+  .icon-btn.back-btn {
+    height: 30px; padding: 0 14px 0 9px; font-size: 13px; font-weight: 650; color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  }
+  .icon-btn.back-btn:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+  .back-chev { display: inline-flex; transform: rotate(180deg); }
   .icon-btn {
     background: var(--bg); border: 1px solid var(--border); color: var(--text-dim);
     border-radius: 999px; height: 24px; padding: 0 9px 0 8px; gap: 5px;
@@ -1227,12 +1260,12 @@
   }
   .content > * { width: 100%; max-width: 600px; }
 
-  /* The name + Start flowing block, centred in the window. Tournaments start
-     just below the fold line it leaves. */
+  /* The name + Start flowing block, centred in the window. The 40px
+     is .content's bottom padding, so the page doesn't scroll for nothing. */
   .top {
-    min-height: 78vh; box-sizing: border-box;
+    min-height: calc(100vh - 40px); flex: none; box-sizing: border-box;
     display: flex; flex-direction: column; justify-content: center; align-items: center;
-    padding: 40px 0 24px;
+    padding: 40px 0 0;
   }
   .top > * { width: 100%; }
   /* ---- hero: compact cloud with a constant rain loop underneath ---- */
@@ -1278,9 +1311,8 @@
   }
   .version { margin: 8px 0 0; font-size: 12px; letter-spacing: 0.03em; color: var(--text-dim); }
 
-  /* A hairline under the hero starts the "one surface, separated by rules"
-     rhythm that makes the whole screen read as a single system. */
-  .panel { border-top: 1px solid var(--border); padding-top: 26px; margin-top: 6px; }
+  /* The flows page. Its top padding clears the pinned corner buttons. */
+  .panel { padding-top: 24px; }
 
   /* ---- Start a flow: no card. A quiet format line, one big button, and two
      text links, centred on the page. ---- */
@@ -1314,6 +1346,16 @@
   }
   .start:hover { filter: brightness(1.06); }
   .start:active { transform: translateY(1px); }
+
+  /* Second to Start flowing: same shape, outlined. */
+  .view-flows {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    width: 100%; max-width: 360px; box-sizing: border-box; padding: 11px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    font-size: 14px; font-weight: 650; font-family: inherit; cursor: pointer;
+    transition: border-color 0.12s, color 0.12s;
+  }
+  .view-flows:hover, .view-flows:focus-visible { outline: none; border-color: var(--accent); color: var(--accent); }
 
   .quick { display: flex; align-items: center; gap: 10px; }
   .quick-link {

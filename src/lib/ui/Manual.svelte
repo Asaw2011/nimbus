@@ -628,7 +628,7 @@
         <section id="sec-tournaments">
           <h2>Tournaments &amp; the dashboard</h2>
           <p>
-            The dashboard groups your flows by tournament. <b>Link a folder</b>
+            <b>View flows</b> on the home screen (or <kbd>F</kbd>) opens your tournaments and recent flows; <b>Start flowing</b> at the top left (or <kbd>Esc</kbd>) goes back. Flows are grouped by tournament. <b>Link a folder</b>
             points a tournament at a folder on disk - a Dropbox folder is fine -
             and every flow inside it, <b>including ones in per-round subfolders</b>,
             shows up under it.
