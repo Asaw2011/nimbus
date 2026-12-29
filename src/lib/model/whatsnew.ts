@@ -35,6 +35,14 @@ export interface ReleaseNote {
  */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.12",
+    headline: "Simpler home screen",
+    items: [
+      "Tournaments and recent flows moved off the home screen. Click **View flows** (or press F) to see them, and **Start flowing** at the top left (or Esc) to go back.",
+      "The format menu on the home screen is cleaner.",
+    ],
+  },
+  {
     version: "1.8.11",
     headline: "UI updates",
     items: ["Small UI updates and fixes."],
